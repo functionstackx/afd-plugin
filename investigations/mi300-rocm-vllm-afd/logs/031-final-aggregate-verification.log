@@ -1,0 +1,61 @@
+FINAL AGGREGATE VERIFICATION
+Date (UTC): 2026-07-26
+Image: vllm/vllm-openai-rocm:v0.19.1
+Model revision: 604d5664dddd88a0433dbae533b7fe9472482de0
+
+Backend consistency rule:
+  VLLM_ROCM_USE_AITER=1 was set at container scope for every eager and graph
+  process. Eager and CUDA-graph comparisons therefore used the same AITER
+  selection. Do not compare an AITER graph run against a non-AITER eager run.
+
+Unit suite command:
+  python -m pytest tests/unit -q -ra
+
+Unit suite result:
+  exit status 0
+  all collected non-NPU unit tests passed
+  expected skips:
+    1 async CAM connector module: torch_npu unavailable
+    1 CAMP2P connector module: torch_npu unavailable
+    1 base factory NPU case: torch_npu unavailable
+    22 NPU runtime cases: vLLM-Ascend unavailable
+    4 runtime classpath cases: vllm_ascend unavailable
+  GPU-related unit failures: none
+
+Fresh eager 1A1F smoke command:
+  PYTHONPATH=/tmp/afd-plugin python tests/e2e/runner.py \
+    --model /model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0 \
+    --attention-gpus 6 \
+    --ffn-gpus 7 \
+    --api-port-base 18000 \
+    --afd-port 12390 \
+    --prompt hello \
+    --max-tokens 128 \
+    --temperature 0.0 \
+    --num-requests 3 \
+    --request-concurrency 1 \
+    --common-vllm-arg=--trust-remote-code
+
+Fresh eager 1A1F smoke result:
+  three of three completion requests returned HTTP 200 and non-empty choices
+  both roles remained alive through the final 128-token response
+  runner exit status 0
+  kernel, NaN, OOM, RCCL, distributed-runtime, and server errors: none
+
+Final feature matrix command:
+  VLLM_ROCM_USE_AITER=1 \
+  AFD_GPU_E2E_MODEL=/model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0 \
+  AFD_GPU_E2E_GPUS=0,1,2,3 \
+  python -m pytest -m gpu tests/e2e/features -q -ra
+
+Final feature matrix result:
+  ........ [100%]
+  8 of 8 passed
+  exit status 0
+  skips: none
+
+Combined applicable GPU E2E result:
+  features: 8/8 passed
+  models: 10/10 passed (logs/029-gpu-model-matrix-pass.log)
+  accuracy: 2/2 passed (logs/030-gsm8k-eager-graph-pass.log)
+  total: 20/20 passed

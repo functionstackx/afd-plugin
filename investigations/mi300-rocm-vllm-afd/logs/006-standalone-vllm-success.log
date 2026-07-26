@@ -1,0 +1,29 @@
+$ docker rm afd-mi300-standalone
+afd-mi300-standalone
+$ docker run -d --name afd-mi300-standalone --device=/dev/kfd --device=/dev/dri --group-add video --group-add render --ipc=host --cap-add=SYS_PTRACE --security-opt seccomp=unconfined --ulimit memlock=-1 --ulimit stack=67108864 --network host -e HIP_VISIBLE_DEVICES=0 -e ROCR_VISIBLE_DEVICES=0 -v /mnt/vdb/hf-hub-cache/models--deepseek-ai--DeepSeek-V2-Lite:/model-root:ro vllm/vllm-openai-rocm:v0.19.1 /model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0 --served-model-name deepseek-v2-lite-baseline --host 127.0.0.1 --port 18080 --trust-remote-code --enforce-eager --max-model-len 4096 --gpu-memory-utilization 0.80
+addc05120badb184cd5075e2f9fa4a5e87fcedd9d2862a1ca518c1ca36838ae6
+
+$ docker logs afd-mi300-standalone 2>&1 | grep -E 'version 0.19.1|non-default args:|Resolved architecture|Initializing a V1|backend=nccl|Starting to load model|Using TRITON_MLA|Using TRITON backend|Loading weights took|Model loading took|Available KV cache|init engine|Starting vLLM server|Application startup complete|POST /v1/completions|GET /health|ERROR|Traceback|NaN|OutOfMemory|OOM|RCCL|kernel fault'
+(APIServer pid=1) INFO 07-25 22:29:00 [utils.py:299]  ▄▄ ▄█ █     █     █ ▀▄▀ █  version 0.19.1
+(APIServer pid=1) INFO 07-25 22:29:00 [utils.py:233] non-default args: {'model_tag': '/model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0', 'host': '127.0.0.1', 'port': 18080, 'model': '/model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0', 'trust_remote_code': True, 'max_model_len': 4096, 'enforce_eager': True, 'served_model_name': ['deepseek-v2-lite-baseline'], 'gpu_memory_utilization': 0.8}
+(APIServer pid=1) INFO 07-25 22:29:08 [model.py:549] Resolved architecture: DeepseekV2ForCausalLM
+(EngineCore pid=533) INFO 07-25 22:29:18 [parallel_state.py:1400] world_size=1 rank=0 local_rank=0 distributed_init_method=tcp://172.27.19.124:45425 backend=nccl
+(EngineCore pid=533) INFO 07-25 22:29:19 [gpu_model_runner.py:4735] Starting to load model /model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0...
+(EngineCore pid=533) INFO 07-25 22:29:20 [rocm.py:496] Using TRITON_MLA backend out of potential backends: ['TRITON_MLA'].
+(EngineCore pid=533) INFO 07-25 22:29:20 [unquantized.py:186] Using TRITON backend for Unquantized MoE
+(EngineCore pid=533) INFO 07-25 22:29:43 [default_loader.py:384] Loading weights took 22.24 seconds
+(EngineCore pid=533) INFO 07-25 22:29:43 [gpu_model_runner.py:4820] Model loading took 31.2 GiB memory and 23.368428 seconds
+(EngineCore pid=533) INFO 07-25 22:29:58 [gpu_worker.py:436] Available KV cache memory: 119.99 GiB
+(EngineCore pid=533) INFO 07-25 22:29:58 [core.py:283] init engine (profile, create kv cache, warmup model) took 14.57 seconds
+(APIServer pid=1) INFO 07-25 22:29:59 [api_server.py:596] Starting vLLM server on http://127.0.0.1:18080
+(APIServer pid=1) INFO:     Application startup complete.
+(APIServer pid=1) INFO:     127.0.0.1:35412 - "GET /health HTTP/1.1" 200 OK
+(APIServer pid=1) INFO:     127.0.0.1:60298 - "POST /v1/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO:     127.0.0.1:60306 - "GET /health HTTP/1.1" 200 OK
+
+$ curl --fail-with-body -sS http://127.0.0.1:18080/v1/completions -H 'Content-Type: application/json' -d '{"model":"deepseek-v2-lite-baseline","prompt":"hello","max_tokens":32,"temperature":0.0}'
+{"id":"cmpl-aca1c095f5d8129a","object":"text_completion","created":1785018627,"model":"deepseek-v2-lite-baseline","choices":[{"index":0,"text":"\"\n\n    def test_get_user_by_id(self):\n        user = User.objects.create(username=\"testuser\",","logprobs":null,"finish_reason":"length","stop_reason":null,"token_ids":null,"prompt_logprobs":null,"prompt_token_ids":null}],"service_tier":null,"system_fingerprint":null,"usage":{"prompt_tokens":1,"total_tokens":33,"completion_tokens":32,"prompt_tokens_details":null},"kv_transfer_params":null}
+$ curl --fail-with-body -sS -o /dev/null -w 'health_http=%{http_code}\n' http://127.0.0.1:18080/health
+health_http=200
+$ docker ps --filter name=^/afd-mi300-standalone$ --format '{{.ID}} {{.Status}} {{.Names}}'
+addc05120bad Up About a minute afd-mi300-standalone

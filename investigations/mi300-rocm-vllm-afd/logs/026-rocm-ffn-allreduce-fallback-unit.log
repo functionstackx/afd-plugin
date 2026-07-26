@@ -1,0 +1,33 @@
+ROCm AFD FFN graph all-reduce fallback implementation checks
+============================================================
+
+Implementation:
+  afd_plugin/compat/patches/config_validation.py now sets
+  parallel_config.disable_custom_all_reduce=True before pinned upstream
+  VllmConfig validation only when all conditions hold:
+    - active AFD config
+    - role == "ffn"
+    - current platform is ROCm
+    - graph execution is enabled (enforce_eager=False)
+    - tensor_parallel_size > 1
+    - custom all-reduce was not already disabled
+
+Preserved paths:
+  Attention
+  eager FFN
+  TP1 FFN
+  non-ROCm platforms
+  non-AFD configurations
+
+Checks:
+  pytest -q \
+    tests/unit/compat/patches/test_config_validation.py \
+    tests/unit/v1/worker/test_ffn_model_runner.py
+  Result: 22 passed
+
+  Ruff 0.15.7 check and format verification over all five changed source/test
+  files.
+  Result: all checks passed; five files already formatted.
+
+  git diff --check
+  Result: passed.

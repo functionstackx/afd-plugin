@@ -1,0 +1,28 @@
+TP=2 graph with expert parallel disabled
+========================================
+
+Purpose:
+  Keep tensor parallelism at 2 while appending
+  --no-enable-expert-parallel after the E2E runner's default
+  --enable-expert-parallel. This was intended to distinguish a general TP2
+  FFN graph defect from an EP-specific graph defect.
+
+Configuration:
+  VLLM_ROCM_USE_AITER=1
+  tensor_parallel_size=2
+  enable_expert_parallel=False (confirmed in both engine configs)
+  FULL_DECODE_ONLY, capture size 8
+
+Result:
+  Inconclusive for graph replay. During the first FFN warmup/eager execution,
+  both FFN TP ranks failed in AITER's unquantized fused-MoE two-stage path:
+    RuntimeError: wrong! device_gemm with the specified compilation parameters
+    does not support this GEMM problem
+  The FFN runner then surfaced:
+    RuntimeError: AFD FFN worker loop failed
+  Because this happens before useful graph replay, disabling EP is not a valid
+  discriminator with AITER MoE enabled in this pinned image.
+
+Cleanup:
+  The stalled disposable container was explicitly stopped after the fatal FFN
+  error and removed. No host vLLM processes remained in scope.

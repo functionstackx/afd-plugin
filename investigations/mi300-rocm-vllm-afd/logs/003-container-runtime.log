@@ -1,0 +1,44 @@
+$ docker pull vllm/vllm-openai-rocm:v0.19.1
+v0.19.1: Pulling from vllm/vllm-openai-rocm
+Digest: sha256:c3457ab4702a5bd665b06d7ba57e6105fe98adc4f5b3d4afcf98ec45551988e0
+Status: Image is up to date for vllm/vllm-openai-rocm:v0.19.1
+docker.io/vllm/vllm-openai-rocm:v0.19.1
+
+$ docker image inspect vllm/vllm-openai-rocm:v0.19.1 --format 'Id={{.Id}} RepoDigests={{json .RepoDigests}} Created={{.Created}} Architecture={{.Architecture}} Os={{.Os}} Entrypoint={{json .Config.Entrypoint}} Cmd={{json .Config.Cmd}}'
+Id=sha256:b599932816fe09f9ea2541655f5388457ac2494b87b551cefdbf2a207b0ed3a9 RepoDigests=["vllm/vllm-openai-rocm@sha256:c3457ab4702a5bd665b06d7ba57e6105fe98adc4f5b3d4afcf98ec45551988e0"] Created=2026-04-18T01:12:42.76198695Z Architecture=amd64 Os=linux Entrypoint=["vllm","serve"] Cmd=null
+
+$ docker run --rm --device=/dev/kfd --device=/dev/dri --group-add video --group-add render --ipc=host --cap-add=SYS_PTRACE --security-opt seccomp=unconfined --entrypoint bash vllm/vllm-openai-rocm:v0.19.1 -lc '<runtime probe>'
+PRETTY_NAME="Ubuntu 22.04.5 LTS"
+Python 3.12.13
+0.19.1+rocm721
+torch 2.10.0+git8514f05
+torch.version.hip 7.2.53211
+cuda_available True
+device_count 8
+vllm 0.19.1+rocm721
+triton 3.6.0
+/opt/rocm/.info/version: 7.2.1
+/opt/rocm/.info/version-dev: 7.2.1-81
+/opt/rocm/.info/version-libs: 7.2.1-81
+/opt/rocm/.info/version-utils: 7.2.1-81
+HIP version: 7.2.53211-e1a6bc5663
+AMD clang version 22.0.0git (https://github.com/RadeonOpenCompute/llvm-project roc-7.2.1 26084 f58b06dce1f9c15707c5f808fd002e18c2accf7e)
+Target: x86_64-unknown-linux-gnu
+
+$ docker run --rm --device=/dev/kfd --device=/dev/dri --group-add video --group-add render --ipc=host --cap-add=SYS_PTRACE --security-opt seccomp=unconfined --entrypoint bash vllm/vllm-openai-rocm:v0.19.1 -lc '<platform and tensor probe>'
+platform <vllm.platforms.rocm.RocmPlatform object>
+platform_device_type cuda
+platform_device_name AMD_Instinct_MI300X
+device_count 8
+0 '' _CudaDeviceProperties(name='', major=9, minor=4, gcnArchName='gfx942:sramecc+:xnack-', total_memory=196592MB, multi_processor_count=304, pci_bus_id=0, pci_device_id=1, pci_domain_id=2, L2_cache_size=4MB)
+1 '' _CudaDeviceProperties(name='', major=9, minor=4, gcnArchName='gfx942:sramecc+:xnack-', total_memory=196592MB, multi_processor_count=304, pci_bus_id=0, pci_device_id=2, pci_domain_id=2, L2_cache_size=4MB)
+2 '' _CudaDeviceProperties(name='', major=9, minor=4, gcnArchName='gfx942:sramecc+:xnack-', total_memory=196592MB, multi_processor_count=304, pci_bus_id=0, pci_device_id=3, pci_domain_id=2, L2_cache_size=4MB)
+3 '' _CudaDeviceProperties(name='', major=9, minor=4, gcnArchName='gfx942:sramecc+:xnack-', total_memory=196592MB, multi_processor_count=304, pci_bus_id=0, pci_device_id=4, pci_domain_id=2, L2_cache_size=4MB)
+4 '' _CudaDeviceProperties(name='', major=9, minor=4, gcnArchName='gfx942:sramecc+:xnack-', total_memory=196592MB, multi_processor_count=304, pci_bus_id=0, pci_device_id=1, pci_domain_id=3, L2_cache_size=4MB)
+5 '' _CudaDeviceProperties(name='', major=9, minor=4, gcnArchName='gfx942:sramecc+:xnack-', total_memory=196592MB, multi_processor_count=304, pci_bus_id=0, pci_device_id=2, pci_domain_id=3, L2_cache_size=4MB)
+6 '' _CudaDeviceProperties(name='', major=9, minor=4, gcnArchName='gfx942:sramecc+:xnack-', total_memory=196592MB, multi_processor_count=304, pci_bus_id=0, pci_device_id=3, pci_domain_id=3, L2_cache_size=4MB)
+7 '' _CudaDeviceProperties(name='', major=9, minor=4, gcnArchName='gfx942:sramecc+:xnack-', total_memory=196592MB, multi_processor_count=304, pci_bus_id=0, pci_device_id=4, pci_domain_id=3, L2_cache_size=4MB)
+tensor tensor([0., 1., 2., 3., 4., 5., 6., 7.], device='cuda:0') sum 28.0
+mem (205382483968, 206141652992)
+librccl.so.1 (libc6,x86-64) => /opt/rocm-7.2.1/lib/librccl.so.1
+librccl.so (libc6,x86-64) => /opt/rocm-7.2.1/lib/librccl.so

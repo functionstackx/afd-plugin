@@ -1,0 +1,81 @@
+CLEAN DETACHED-WORKTREE VERIFICATION
+Date (UTC): 2026-07-26
+Baseline commit: ea7c56add16ec9ef7fb7e03ad592d3be942a88d6
+Detached worktree: /tmp/afd-clean-verify.2QjeJK
+Image: vllm/vllm-openai-rocm:v0.19.1
+Model revision: 604d5664dddd88a0433dbae533b7fe9472482de0
+
+Preparation:
+  git worktree add --detach <temporary-directory> HEAD
+  apply the tracked repository diff plus the new
+  afd_plugin/compat/patches/rocm_aiter_mla.py
+  git diff --check
+
+Applied source state:
+   M afd_plugin/__init__.py
+   M afd_plugin/compat/patches/config_validation.py
+   M afd_plugin/validation.py
+   M tests/unit/compat/patches/test_config_validation.py
+  ?? afd_plugin/compat/patches/rocm_aiter_mla.py
+
+First packaging attempt:
+  Result: failed before import or tests.
+  Cause: a linked-worktree .git pointer copied into the container referred to
+  a host-only path, so setuptools-scm could not infer the package version.
+  Classification: clean-copy packaging setup issue, not source/runtime failure.
+
+Corrected clean-copy packaging:
+  SETUPTOOLS_SCM_PRETEND_VERSION_FOR_VLLM_AFD_PLUGIN=0.0.0
+  python -m pip install -e . --no-deps
+  Result: success.
+
+Clean unit and static result:
+  python -m pytest tests/unit -q -ra
+  exit status: 0
+  expected NPU-only skips: 29
+  unexpected skips: 0
+  Ruff 0.15.7 check: all checks passed
+  Ruff format check: 5 files already formatted
+  git diff --check: passed
+
+Pinned upstream signature review:
+  AiterMLAMetadataBuilder.__init__(
+      self,
+      kv_cache_spec: AttentionSpec,
+      layer_names: list[str],
+      vllm_config: VllmConfig,
+      device: torch.device,
+  )
+  AiterMLAMetadataBuilder._build_decode(
+      self,
+      block_table_tensor: torch.Tensor,
+      seq_lens_device: torch.Tensor,
+      max_seq_len: int,
+      query_start_loc_cpu: torch.Tensor,
+      query_start_loc_device: torch.Tensor,
+      num_decode_tokens: int,
+      dcp_tot_seq_lens_device: torch.Tensor | None,
+  ) -> AiterMLADecodeMetadata
+  AiterMLABackend.get_builder_cls() -> type[AiterMLAMetadataBuilder]
+  Result: final patch signatures match vLLM 0.19.1.
+
+Clean runtime command environment:
+  VLLM_ROCM_USE_AITER=1
+  Attention GPU: 6
+  FFN GPU: 7
+  mode: eager
+
+Clean runtime output:
+  [request] 1/3 status=200 finish_reason=length
+  [request] 2/3 status=200 finish_reason=length
+  [request] 3/3 status=200 finish_reason=length
+  [health] post_requests_status=200
+  container/harness exit status: 0
+
+Clean runtime errors:
+  kernel faults: none
+  NaNs: none
+  OOMs: none
+  RCCL/distributed-runtime errors: none
+  API errors: none
+  leaked server containers/processes: none

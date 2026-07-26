@@ -1,0 +1,45 @@
+Upstream vLLM PR #35850 comparison
+=================================
+
+Source:
+  https://github.com/vllm-project/vllm/pull/35850
+
+Merge:
+  Merged into vllm-project/vllm main on 2026-03-06.
+  Merge commit: c188749bcdaa2c72cc3c8a4a28e722af2abc4bb8
+
+Upstream behavior:
+  Accept local MLA head counts 4 and 8.
+  Repeat query heads to 16 before the existing AITER MLA decode kernel.
+  Allocate the decode output for the repeated 16-head shape.
+  Contract the output back to the original head count afterward.
+
+Pinned-image comparison:
+  The required vllm/vllm-openai-rocm:v0.19.1 image already contains these
+  changes in:
+    vllm/v1/attention/backends/mla/rocm_aiter_mla.py:AiterMLAImpl
+
+  Specifically, the image has:
+    _valid_heads accepting 4 and 8
+    self._needs_head_repeat
+    self._head_repeat_factor
+    q.repeat_interleave(...)
+    kernel_num_heads = 16
+    o[:, :: self._head_repeat_factor, :]
+
+Remaining image mismatch:
+  The bundled AITER Python function get_mla_metadata_info_v1 still begins:
+    assert num_head_qo % 16 == 0
+
+  The pinned vLLM AiterMLAMetadataBuilder passes its original local attention
+  head count to both:
+    get_mla_metadata_info_v1
+    get_mla_metadata_v1
+
+  For DeepSeek-V2-Lite TP=2, that value is 8, so metadata initialization fails
+  before the image's already-backported head-repeat decode logic can execute.
+
+Minimal backport target:
+  Preserve the original model-visible local head count (8) for vLLM output
+  semantics, but pass the effective repeated kernel head count (16) to the
+  bundled AITER metadata sizing and construction functions for AFD runs.

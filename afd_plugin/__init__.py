@@ -104,6 +104,17 @@ def register_afd() -> None:
         )
 
     try:
+        from vllm.platforms import current_platform
+
+        if current_platform.is_rocm():
+            import afd_plugin.compat.patches.rocm_aiter_mla  # noqa: F401
+    except Exception:
+        _logger.debug(
+            "AFD plugin: ROCm AITER MLA compatibility patch could not be applied",
+            exc_info=True,
+        )
+
+    try:
         from afd_plugin.v1.worker.dbo import register_dbo_yield_custom_op
 
         register_dbo_yield_custom_op()

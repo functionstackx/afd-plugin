@@ -6,7 +6,10 @@ vLLM 0.19.1 validates native microbatching by requiring a DeepEP all2all
 backend. AFD ubatching uses plugin connectors instead, so this patch only
 relaxes that assertion for configs with active ``additional_config["afd"]``.
 It also replaces the platform's default worker with the role-specific AFD
-worker when ``worker_cls`` was left as ``"auto"``.
+worker when ``worker_cls`` was left as ``"auto"``. On ROCm, it disables
+vLLM custom all-reduce only for graph-enabled AFD FFN workers with TP > 1;
+the pinned custom collective graph path produces incorrect FFN outputs, while
+the standard RCCL path is correct.
 """
 
 from __future__ import annotations
@@ -80,7 +83,9 @@ def create_engine_config(
 # platform worker that does not contain AFD role behavior.
 # Patch functionality: temporarily relaxes the backend assertion for AFD
 # configs, restores the real backend, then replaces an auto-selected platform
-# worker with the platform- and role-specific AFD worker.
+# worker with the platform- and role-specific AFD worker. For ROCm AFD FFN
+# graph configs with TP > 1, it also selects standard RCCL all-reduce before
+# upstream validation because vLLM's pinned custom graph path is incorrect.
 # Expansion exception: upstream VllmConfig.__post_init__ is a large validation
 # pipeline; keep a narrow original-function delegation so this patch only owns
 # AFD validation and worker normalization.
@@ -92,6 +97,9 @@ def __post_init__(self: VllmConfig):
     # ### PATCH START: AFD automatic worker selection
     worker_cls_was_auto = _uses_auto_worker(self)
     # ### PATCH END: AFD automatic worker selection
+    # ### PATCH START: ROCm FFN graph all-reduce fallback
+    _apply_rocm_ffn_graph_all_reduce_fallback(self)
+    # ### PATCH END: ROCm FFN graph all-reduce fallback
     if not _should_relax_vllm_config_backend(self):
         result = _original_vllm_config_post_init(self)
     else:
@@ -115,6 +123,30 @@ def __post_init__(self: VllmConfig):
     return result
 
 
+def _apply_rocm_ffn_graph_all_reduce_fallback(vllm_config: VllmConfig) -> None:
+    afd_config = parse_optional_afd_config(vllm_config)
+    if afd_config is None or afd_config.role != "ffn":
+        return
+
+    model_config = vllm_config.model_config
+    parallel_config = vllm_config.parallel_config
+    if model_config.enforce_eager or parallel_config.tensor_parallel_size <= 1:
+        return
+    if parallel_config.disable_custom_all_reduce:
+        return
+
+    from vllm.platforms import current_platform
+
+    if not current_platform.is_rocm():
+        return
+
+    parallel_config.disable_custom_all_reduce = True
+    arg_utils_module.logger.warning(
+        "AFD disabled vLLM custom all-reduce for the ROCm FFN CUDA graph "
+        "path with tensor parallelism; using RCCL collectives instead.",
+    )
+
+
 def _uses_auto_worker(vllm_config: VllmConfig) -> bool:
     worker_cls = vllm_config.parallel_config.worker_cls
     return isinstance(worker_cls, str) and worker_cls.strip() == "auto"
@@ -136,7 +168,7 @@ def _select_afd_worker_for_auto(vllm_config: VllmConfig) -> None:
     vllm_config.parallel_config.worker_cls = afd_worker_qualname_for_platform_default(
         afd_config.role,
         platform_worker_qualname,
-        is_cuda=current_platform.is_cuda(),
+        is_gpu=current_platform.is_cuda() or current_platform.is_rocm(),
         device_type=current_platform.device_type,
     )
 

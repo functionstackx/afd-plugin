@@ -1,0 +1,32 @@
+Experiment: complete DeepSeek-V2-Lite GPU model matrix
+Date: 2026-07-26 UTC
+Image: vllm/vllm-openai-rocm:v0.19.1
+Image digest: sha256:c3457ab4702a5bd665b06d7ba57e6105fe98adc4f5b3d4afcf98ec45551988e0
+Model revision: 604d5664dddd88a0433dbae533b7fe9472482de0
+Environment:
+  VLLM_ROCM_USE_AITER=1
+  AFD_GPU_E2E_GPUS=0,1,2,3
+
+Command:
+  python -m pytest -m gpu tests/e2e/models -q -ra
+
+Result:
+  10 passed
+  exit status 0
+
+Passing matrix:
+  2A2F eager
+  2A2F FULL decode graph
+  2A2F TP2 eager
+  2A2F TP2 FULL decode graph
+  2A2F DBO eager
+  2A2F DBO FULL decode graph
+  2A2F profiler eager
+  2A2F profiler FULL decode graph
+  2A2F TP2 + DBO + profiler eager
+  2A2F TP2 + DBO + profiler FULL decode graph
+
+No topology or prerequisite skips occurred. Pytest and every nested runner
+returned status 0. The graph configurations exercised the AITER MLA metadata
+bridge, and TP2 FFN graph configurations exercised the automatic RCCL
+all-reduce fallback.

@@ -1,0 +1,51 @@
+ROCm AITER MLA graph-control experiment
+=======================================
+
+Installed-image inspection:
+  aiter module:
+    /usr/local/lib/python3.12/dist-packages/aiter/__init__.py
+  vLLM:
+    0.19.1+rocm721
+  vLLM default:
+    VLLM_ROCM_USE_AITER=False
+  vLLM default MLA-specific toggle:
+    VLLM_ROCM_USE_AITER_MLA=True
+
+Backend priority behavior from vllm/platforms/rocm.py:
+  If the AITER master and MLA switches are enabled, MLA priority begins with:
+    ROCM_AITER_MLA
+    TRITON_MLA
+    ROCM_AITER_TRITON_MLA
+  Otherwise the only MLA candidate is:
+    TRITON_MLA
+
+Graph-support declarations:
+  TritonMLABackend:
+    AttentionCGSupport.NEVER (inherited default)
+  AiterMLAMetadataBuilder:
+    AttentionCGSupport.UNIFORM_BATCH
+
+Controlled test:
+  Image, plugin source, model revision, two-GPU 1A1F topology, graph mode,
+  capture size, and test code were unchanged. The only experimental variable
+  was:
+    VLLM_ROCM_USE_AITER=1
+
+Command:
+  python -m pytest \
+    tests/e2e/features/test_graph_gpu.py::test_graph_output_matches_eager_1a1f \
+    -vv -ra
+
+Result:
+  tests/e2e/features/test_graph_gpu.py::test_graph_output_matches_eager_1a1f PASSED
+
+  1 passed in 229.19s (0:03:49)
+
+Container command exit status:
+  0
+
+Interpretation:
+  The pinned image is capable of FULL_DECODE_ONLY graph execution for this
+  model and topology when its included AITER MLA backend is enabled. The prior
+  timeout was caused by the image's default-disabled AITER master switch
+  selecting graph-incompatible Triton MLA, not by an AFD transport failure.

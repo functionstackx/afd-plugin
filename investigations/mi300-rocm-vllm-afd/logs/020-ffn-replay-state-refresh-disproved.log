@@ -1,0 +1,44 @@
+FFN graph replay connector-state refresh experiment
+===================================================
+
+Hypothesis:
+  GPUFFNModelRunner.execute_model() replays a cached graph without applying
+  the fresh DP metadata payload received by the FFN worker loop. Applying
+  update_state_from_dp_metadata() immediately before replay might restore
+  TP=2 graph parity with eager execution.
+
+Candidate change:
+  Before cuda_graph_info["graph"].replay(), apply an AFDControlPayload built
+  from the current dp_metadata_list. A focused unit assertion verified that
+  replay applied the payload once with graph-capture and warmup flags false.
+
+Focused unit result:
+  17 passed:
+    tests/unit/v1/worker/test_ffn_model_runner.py
+    tests/unit/compat/patches/test_config_validation.py
+
+E2E command:
+  VLLM_ROCM_USE_AITER=1 \
+  python -m pytest \
+    tests/e2e/features/test_tp_gpu.py::test_deepseek_v2_tp2_graph_e2e \
+    -vv -ra
+
+Runtime result:
+  AITER qh16 kernel loading, both TP workers, FULL decode graph capture,
+  engine initialization, API startup, and two HTTP-200 requests succeeded.
+  Both requests deterministically returned:
+    " city of contrasts. The city is"
+  The eager reference and hard-coded oracle are:
+    " city of neighborhoods, and each one"
+  The earlier unrefreshed FFN graph returned:
+    " city of neighborhoods, and the Castro"
+
+Conclusion:
+  Disproven. Reapplying connector state before graph replay does not restore
+  parity and changes the wrong output again. The candidate source and unit
+  edits were reverted. The remaining TP=2-only boundary is FFN
+  expert-parallel/MoE execution inside the plugin-owned graph.
+
+Cleanup:
+  The pytest runner terminated both role servers. The disposable Docker
+  container exited and was removed.

@@ -1,0 +1,40 @@
+TP=2 FULL graph with vLLM custom all-reduce disabled
+====================================================
+
+Hypothesis:
+  The TP2-only FFN graph divergence is caused by vLLM's custom all-reduce
+  graph path on MI300X/ROCm. Force the standard RCCL collective path without
+  changing the AITER MLA, AITER MoE, graph size, scheduler limits, model, or
+  topology.
+
+Command delta:
+  VLLM_ROCM_USE_AITER=1
+  --disable-custom-all-reduce (both Attention and FFN roles)
+
+Runtime result:
+  Both configs confirmed disable_custom_all_reduce=True. AITER qh16 MLA loaded,
+  both TP2 FULL graphs captured, the API became ready, and two HTTP-200
+  requests returned exactly:
+    " city of neighborhoods, and each one"
+  Both responses matched the eager reference and the test oracle.
+
+No observed:
+  output divergence
+  AITER metadata assertion
+  graph-capture failure
+  kernel fault
+  NaN
+  OOM
+  RCCL/distributed error
+  API error
+
+Conclusion:
+  Proven configuration root cause and remedy. vLLM custom all-reduce corrupts
+  TP2 AFD FFN graph results in this MI300X/ROCm 7.2.1 image. Standard RCCL
+  collectives restore graph/eager parity. The next check disables custom
+  all-reduce only on FFN, because Attention custom all-reduce already passed
+  its graph isolation.
+
+Cleanup:
+  Both role servers exited through the E2E runner and the disposable container
+  was removed.

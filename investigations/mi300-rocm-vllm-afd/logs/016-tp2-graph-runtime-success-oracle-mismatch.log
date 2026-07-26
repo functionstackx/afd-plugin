@@ -1,0 +1,45 @@
+Patched TP=2 AITER graph reproducer
+==================================
+
+Command:
+  VLLM_ROCM_USE_AITER=1 \
+  python -m pytest \
+    tests/e2e/features/test_tp_gpu.py::test_deepseek_v2_tp2_graph_e2e \
+    -vv -ra
+
+Runtime milestones:
+  The earlier get_mla_metadata_info_v1 assertion did not recur.
+  AITER loaded the gfx942 qh16 decode kernel:
+    mla_a16w16_qh16_m16x4_n16x1_coex0_mask1_ps.co
+  Both TP ranks completed FULL decode graph capture.
+  Graph capturing finished in approximately 2 seconds.
+  The Attention API became ready.
+  Two completion requests returned HTTP 200.
+  Both responses returned the identical seven-token text:
+    " city of neighborhoods, and the Castro"
+
+Pytest result:
+  FAILED in 153.44s
+
+Sole assertion:
+  expected:
+    "city of neighborhoods, and each one"
+  actual:
+    " city of neighborhoods, and the Castro"
+
+No observed:
+  metadata assertion
+  kernel fault
+  GPU hang
+  NaN
+  OOM
+  graph-capture failure
+  RCCL/distributed failure
+  HTTP error
+
+Interpretation:
+  The source backport resolves the reproduced TP=2 AITER graph runtime failure.
+  The test's fixed text oracle was produced by the default Triton MLA path and
+  does not account for ROCm backend-dependent floating-point token selection.
+  A same-backend eager control is required to verify that graph replay matches
+  the AITER eager path before adjusting the test contract.

@@ -1,0 +1,634 @@
+diff --git a/afd_plugin/__init__.py b/afd_plugin/__init__.py
+index 81b038a5efb16b0deafa5ccf3777b00a005f6a01..14418667530681f171dfd3dd5690d7b04aa95318 100644
+--- a/afd_plugin/__init__.py
++++ b/afd_plugin/__init__.py
+@@ -103,6 +103,17 @@ def register_afd() -> None:
+             exc_info=True,
+         )
+ 
++    try:
++        from vllm.platforms import current_platform
++
++        if current_platform.is_rocm():
++            import afd_plugin.compat.patches.rocm_aiter_mla  # noqa: F401
++    except Exception:
++        _logger.debug(
++            "AFD plugin: ROCm AITER MLA compatibility patch could not be applied",
++            exc_info=True,
++        )
++
+     try:
+         from afd_plugin.v1.worker.dbo import register_dbo_yield_custom_op
+ 
+diff --git a/afd_plugin/compat/patches/config_validation.py b/afd_plugin/compat/patches/config_validation.py
+index 17c5edb71467e2ef10799e73433dac55a7f782e4..1e8b01f459fe5598e05f960f3c78898084ca8660 100644
+--- a/afd_plugin/compat/patches/config_validation.py
++++ b/afd_plugin/compat/patches/config_validation.py
+@@ -6,7 +6,10 @@ vLLM 0.19.1 validates native microbatching by requiring a DeepEP all2all
+ backend. AFD ubatching uses plugin connectors instead, so this patch only
+ relaxes that assertion for configs with active ``additional_config["afd"]``.
+ It also replaces the platform's default worker with the role-specific AFD
+-worker when ``worker_cls`` was left as ``"auto"``.
++worker when ``worker_cls`` was left as ``"auto"``. On ROCm, it disables
++vLLM custom all-reduce only for graph-enabled AFD FFN workers with TP > 1;
++the pinned custom collective graph path produces incorrect FFN outputs, while
++the standard RCCL path is correct.
+ """
+ 
+ from __future__ import annotations
+@@ -80,7 +83,9 @@ def create_engine_config(
+ # platform worker that does not contain AFD role behavior.
+ # Patch functionality: temporarily relaxes the backend assertion for AFD
+ # configs, restores the real backend, then replaces an auto-selected platform
+-# worker with the platform- and role-specific AFD worker.
++# worker with the platform- and role-specific AFD worker. For ROCm AFD FFN
++# graph configs with TP > 1, it also selects standard RCCL all-reduce before
++# upstream validation because vLLM's pinned custom graph path is incorrect.
+ # Expansion exception: upstream VllmConfig.__post_init__ is a large validation
+ # pipeline; keep a narrow original-function delegation so this patch only owns
+ # AFD validation and worker normalization.
+@@ -92,6 +97,9 @@ def __post_init__(self: VllmConfig):
+     # ### PATCH START: AFD automatic worker selection
+     worker_cls_was_auto = _uses_auto_worker(self)
+     # ### PATCH END: AFD automatic worker selection
++    # ### PATCH START: ROCm FFN graph all-reduce fallback
++    _apply_rocm_ffn_graph_all_reduce_fallback(self)
++    # ### PATCH END: ROCm FFN graph all-reduce fallback
+     if not _should_relax_vllm_config_backend(self):
+         result = _original_vllm_config_post_init(self)
+     else:
+@@ -115,6 +123,30 @@ def __post_init__(self: VllmConfig):
+     return result
+ 
+ 
++def _apply_rocm_ffn_graph_all_reduce_fallback(vllm_config: VllmConfig) -> None:
++    afd_config = parse_optional_afd_config(vllm_config)
++    if afd_config is None or afd_config.role != "ffn":
++        return
++
++    model_config = vllm_config.model_config
++    parallel_config = vllm_config.parallel_config
++    if model_config.enforce_eager or parallel_config.tensor_parallel_size <= 1:
++        return
++    if parallel_config.disable_custom_all_reduce:
++        return
++
++    from vllm.platforms import current_platform
++
++    if not current_platform.is_rocm():
++        return
++
++    parallel_config.disable_custom_all_reduce = True
++    arg_utils_module.logger.warning(
++        "AFD disabled vLLM custom all-reduce for the ROCm FFN CUDA graph "
++        "path with tensor parallelism; using RCCL collectives instead.",
++    )
++
++
+ def _uses_auto_worker(vllm_config: VllmConfig) -> bool:
+     worker_cls = vllm_config.parallel_config.worker_cls
+     return isinstance(worker_cls, str) and worker_cls.strip() == "auto"
+@@ -136,7 +168,7 @@ def _select_afd_worker_for_auto(vllm_config: VllmConfig) -> None:
+     vllm_config.parallel_config.worker_cls = afd_worker_qualname_for_platform_default(
+         afd_config.role,
+         platform_worker_qualname,
+-        is_cuda=current_platform.is_cuda(),
++        is_gpu=current_platform.is_cuda() or current_platform.is_rocm(),
+         device_type=current_platform.device_type,
+     )
+ 
+diff --git a/afd_plugin/compat/patches/rocm_aiter_mla.py b/afd_plugin/compat/patches/rocm_aiter_mla.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..3826a4f8633ab70650f3cf2337ba51472e757f2f
+--- /dev/null
++++ b/afd_plugin/compat/patches/rocm_aiter_mla.py
+@@ -0,0 +1,290 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the AFD plugin project
++"""ROCm AITER MLA metadata compatibility for the pinned vLLM image.
++
++The ROCm vLLM 0.19.1 image includes the query-head repeat behavior from
++vllm-project/vllm#35850, but its bundled AITER metadata functions still require
++the effective kernel head count to be a multiple of 16. This patch bridges that
++packaging gap only for AFD configs.
++"""
++
++from __future__ import annotations
++
++import torch
++from vllm.config import VllmConfig
++from vllm.model_executor.layers.attention.mla_attention import (
++    MLACommonMetadataBuilder,
++)
++from vllm.v1.attention.backends.mla import rocm_aiter_mla as rocm_aiter_mla_module
++from vllm.v1.attention.backends.mla.rocm_aiter_mla import (
++    AiterMLABackend,
++    AiterMLADecodeMetadata,
++    AiterMLAMetadata,
++    AiterMLAMetadataBuilder,
++)
++from vllm.v1.kv_cache_interface import AttentionSpec
++
++from afd_plugin.config import parse_optional_afd_config
++
++AITER_MLA_KERNEL_HEADS = 16
++AITER_MLA_REPEATABLE_HEAD_COUNTS = frozenset({4, 8})
++
++
++class AFDAiterMLAMetadataBuilder(AiterMLAMetadataBuilder):
++    """Use the repeated kernel head shape with the image's older AITER."""
++
++    _afd_kernel_num_attention_heads: int | None = None
++
++    # Patch reason: the pinned image already repeats 4- or 8-head AFD queries
++    # to 16 in AiterMLAImpl, but its older AITER metadata API rejects the
++    # original local head count before decode reaches that repeat logic.
++    # Patch functionality: copy the pinned upstream initializer and describe
++    # the effective repeated 16-head kernel shape to AITER for affected AFD
++    # configs. Non-AFD and other head counts delegate to upstream unchanged.
++    # Signature: matches upstream; no added parameters.
++    def __init__(
++        self,
++        kv_cache_spec: AttentionSpec,
++        layer_names: list[str],
++        vllm_config: VllmConfig,
++        device: torch.device,
++    ):
++        num_attention_heads = vllm_config.model_config.get_num_attention_heads(
++            vllm_config.parallel_config
++        )
++        if (
++            parse_optional_afd_config(vllm_config) is None
++            or num_attention_heads not in AITER_MLA_REPEATABLE_HEAD_COUNTS
++        ):
++            super().__init__(kv_cache_spec, layer_names, vllm_config, device)
++            return
++
++        MLACommonMetadataBuilder.__init__(
++            self,
++            kv_cache_spec,
++            layer_names,
++            vllm_config,
++            device,
++            AiterMLAMetadata,
++        )
++
++        self.compilation_config = vllm_config.compilation_config
++        self.decode_attn_out_dtype = vllm_config.model_config.dtype
++        # kernel block size is always 1.
++        max_num_pages_per_req = vllm_config.model_config.max_model_len
++        max_num_reqs = vllm_config.scheduler_config.max_num_seqs
++        max_num_pages = max_num_reqs * max_num_pages_per_req
++
++        # Preparing persistent buffers
++        # TODO: we can disambiguate between decode and mixed-prefill decode here
++        # so we can only use the persistent buffer if a cudagraph is actually
++        # being used.
++
++        # paged_kv_last_page_len is always 1s (kernel block size is always 1),
++        # so we create it once and reuse slices in both eager and cudagraph modes.
++        self.paged_kv_last_page_len = torch.ones(
++            max_num_reqs, dtype=torch.int32, device=device
++        )
++
++        # Persistent buffer for paged_kv_indices to avoid blocking boolean mask
++        # indexing (block_table_tensor[mask]) which has data-dependent output size.
++        self.paged_kv_indices = torch.zeros(
++            max_num_pages, dtype=torch.int32, device=device
++        )
++
++        from aiter import dtypes, get_mla_metadata_info_v1
++
++        self._num_attention_heads = num_attention_heads
++        # ### PATCH START: AFD repeated AITER MLA kernel metadata
++        self._afd_kernel_num_attention_heads = AITER_MLA_KERNEL_HEADS
++        # ### PATCH END: AFD repeated AITER MLA kernel metadata
++        q_dtype = self.decode_attn_out_dtype
++        kv_cache_dtype_str = getattr(vllm_config.cache_config, "cache_dtype", "auto")
++        if kv_cache_dtype_str in ("fp8", "fp8_e4m3", "fp8_e5m2"):
++            kv_cache_dtype_str = "fp8"
++        else:
++            kv_cache_dtype_str = "bf16"
++        kv_dtype = dtypes.d_dtypes.get(kv_cache_dtype_str, dtypes.bf16)
++        (
++            (work_meta_data_size, work_meta_data_type),
++            (work_indptr_size, work_indptr_type),
++            (work_info_set_size, work_info_set_type),
++            (reduce_indptr_size, reduce_indptr_type),
++            (reduce_final_map_size, reduce_final_map_type),
++            (reduce_partial_map_size, reduce_partial_map_type),
++        ) = get_mla_metadata_info_v1(
++            max_num_reqs,
++            1,
++            # ### PATCH START: AFD repeated AITER MLA kernel metadata
++            self._afd_kernel_num_attention_heads,
++            # ### PATCH END: AFD repeated AITER MLA kernel metadata
++            q_dtype,
++            kv_dtype,
++            is_sparse=False,
++            fast_mode=True,
++        )
++        self._mla_work_meta_data = torch.empty(
++            work_meta_data_size, dtype=work_meta_data_type, device=device
++        )
++        self._mla_work_indptr = torch.empty(
++            work_indptr_size, dtype=work_indptr_type, device=device
++        )
++        self._mla_work_info_set = torch.empty(
++            work_info_set_size, dtype=work_info_set_type, device=device
++        )
++        self._mla_reduce_indptr = torch.empty(
++            reduce_indptr_size, dtype=reduce_indptr_type, device=device
++        )
++        self._mla_reduce_final_map = torch.empty(
++            reduce_final_map_size, dtype=reduce_final_map_type, device=device
++        )
++        self._mla_reduce_partial_map = torch.empty(
++            reduce_partial_map_size,
++            dtype=reduce_partial_map_type,
++            device=device,
++        )
++
++        if self.compilation_config.cudagraph_mode.has_full_cudagraphs():
++            self.paged_kv_indptr = torch.zeros(
++                max_num_reqs + 1, dtype=torch.int32, device=device
++            )
++
++            self.qo_indptr = torch.zeros(
++                max_num_reqs + 1, dtype=torch.int32, device=device
++            )
++
++    # Patch reason: the pinned AITER decode metadata call must use the same
++    # effective 16-head shape as the repeated query passed to its decode kernel.
++    # Patch functionality: copy the pinned upstream decode metadata builder and
++    # substitute only the effective kernel head count for affected AFD configs.
++    # Non-AFD and other head counts delegate to upstream unchanged.
++    # Signature: matches upstream; no added parameters.
++    def _build_decode(
++        self,
++        block_table_tensor: torch.Tensor,
++        seq_lens_device: torch.Tensor,
++        max_seq_len: int,
++        query_start_loc_cpu: torch.Tensor,
++        query_start_loc_device: torch.Tensor,
++        num_decode_tokens: int,
++        dcp_tot_seq_lens_device: torch.Tensor | None,
++    ) -> AiterMLADecodeMetadata:
++        if self._afd_kernel_num_attention_heads is None:
++            return super()._build_decode(
++                block_table_tensor,
++                seq_lens_device,
++                max_seq_len,
++                query_start_loc_cpu,
++                query_start_loc_device,
++                num_decode_tokens,
++                dcp_tot_seq_lens_device,
++            )
++
++        # kernel block size is always 1, although the kv block size is not 1.
++        device = self.device
++        num_reqs = seq_lens_device.size(0)
++
++        # kernel block size is always 1, so each page has exactly 1 token.
++        # last_page_len is always 1 - just slice the pre-initialized buffer.
++        paged_kv_last_page_len = self.paged_kv_last_page_len[:num_reqs]
++
++        paged_kv_indptr = torch.cat(
++            [
++                torch.zeros(1, dtype=seq_lens_device.dtype, device=device),
++                seq_lens_device.cumsum(dim=0, dtype=torch.int32),
++            ]
++        )
++        qo_len = query_start_loc_cpu[1:] - query_start_loc_cpu[:-1]
++        max_qo_len = qo_len.max().item()
++
++        if self.compilation_config.cudagraph_mode.has_full_cudagraphs():
++            self.paged_kv_indices.fill_(-1)
++        rocm_aiter_mla_module._copy_page_indices_kernel[(num_reqs,)](
++            self.paged_kv_indices,
++            block_table_tensor,
++            block_table_tensor.stride(0),
++            paged_kv_indptr,
++            BLOCK_SIZE=1024,
++        )
++        paged_kv_indices = self.paged_kv_indices
++
++        if self.compilation_config.cudagraph_mode.has_full_cudagraphs():
++            self.paged_kv_indptr[: 1 + num_reqs].copy_(
++                paged_kv_indptr, non_blocking=True
++            )
++            self.paged_kv_indptr[1 + num_reqs :].fill_(paged_kv_indptr[-1])
++            paged_kv_indptr = self.paged_kv_indptr[: 1 + num_reqs]
++
++            # paged_kv_last_page_len already uses the pre-initialized buffer slice
++            # (set above), so no copy needed - buffer is always 1s.
++
++            self.qo_indptr[: 1 + num_reqs].copy_(
++                query_start_loc_device, non_blocking=True
++            )
++            self.qo_indptr[1 + num_reqs :] = query_start_loc_device[-1]
++            qo_indptr = self.qo_indptr[: 1 + num_reqs]
++
++        else:
++            qo_indptr = torch.arange(
++                0, num_reqs + 1, step=1, dtype=torch.int32, device=device
++            )
++
++        from aiter import get_mla_metadata_v1
++
++        get_mla_metadata_v1(
++            qo_indptr,
++            paged_kv_indptr,
++            paged_kv_last_page_len,
++            # ### PATCH START: AFD repeated AITER MLA kernel metadata
++            self._afd_kernel_num_attention_heads,
++            # ### PATCH END: AFD repeated AITER MLA kernel metadata
++            1,
++            True,
++            self._mla_work_meta_data,
++            self._mla_work_info_set,
++            self._mla_work_indptr,
++            self._mla_reduce_indptr,
++            self._mla_reduce_final_map,
++            self._mla_reduce_partial_map,
++            page_size=1,
++            kv_granularity=16,
++            max_seqlen_qo=max_qo_len,
++            uni_seqlen_qo=max_qo_len,
++            fast_mode=True,
++        )
++
++        attn_metadata = AiterMLADecodeMetadata(
++            block_table=block_table_tensor,
++            seq_lens=seq_lens_device,
++            paged_kv_indptr=paged_kv_indptr,
++            paged_kv_indices=paged_kv_indices,
++            paged_kv_last_page_len=paged_kv_last_page_len,
++            qo_indptr=qo_indptr,
++            dcp_tot_seq_lens=dcp_tot_seq_lens_device,
++            max_qo_len=max_qo_len,
++            attn_out_dtype=self.decode_attn_out_dtype,
++        )
++
++        return attn_metadata
++
++
++# Patch reason: affected AFD ROCm configs need the compatibility metadata
++# builder while the pinned image still bundles the older AITER metadata API.
++# Patch functionality: select the AFD subclass, which delegates unchanged for
++# non-AFD configs and unaffected head counts.
++# Signature: matches upstream; no added parameters.
++@staticmethod
++def get_builder_cls() -> type[AiterMLAMetadataBuilder]:
++    # ### PATCH START: AFD ROCm AITER MLA metadata compatibility
++    return AFDAiterMLAMetadataBuilder
++    # ### PATCH END: AFD ROCm AITER MLA metadata compatibility
++
++
++AiterMLABackend.get_builder_cls = get_builder_cls
++
++__all__ = [
++    "AFDAiterMLAMetadataBuilder",
++    "AITER_MLA_KERNEL_HEADS",
++    "AITER_MLA_REPEATABLE_HEAD_COUNTS",
++    "get_builder_cls",
++]
+diff --git a/afd_plugin/validation.py b/afd_plugin/validation.py
+index e0d105b0fbd35bf831982ac40aee3c149e68559b..1a399d76bab56d74373c13b63f5b51462df75787 100644
+--- a/afd_plugin/validation.py
++++ b/afd_plugin/validation.py
+@@ -71,13 +71,13 @@ def afd_worker_qualname_for_platform_default(
+     role: str,
+     platform_worker_qualname: str,
+     *,
+-    is_cuda: bool,
++    is_gpu: bool,
+     device_type: str,
+ ) -> str:
+     """Select an AFD worker from the platform's normalized default worker."""
+ 
+     normalized_platform_worker = normalize_qualname(platform_worker_qualname)
+-    if is_cuda and normalized_platform_worker == VLLM_GPU_WORKER_FQCN:
++    if is_gpu and normalized_platform_worker == VLLM_GPU_WORKER_FQCN:
+         return expected_worker_qualname(role)
+     if (
+         device_type == "npu"
+diff --git a/tests/unit/compat/patches/test_config_validation.py b/tests/unit/compat/patches/test_config_validation.py
+index 4230575b34a3c9df6853cd06bf5d7da7dfb55949..11178bea31f8aedd6e998da075f0fd184675f747 100644
+--- a/tests/unit/compat/patches/test_config_validation.py
++++ b/tests/unit/compat/patches/test_config_validation.py
+@@ -29,6 +29,7 @@ def _install_fake_vllm_config(monkeypatch):
+     platforms_module = types.ModuleType("vllm.platforms")
+     platforms_module.current_platform = SimpleNamespace(
+         is_cuda=lambda: True,
++        is_rocm=lambda: False,
+         device_type="cuda",
+     )
+ 
+@@ -55,18 +56,27 @@ def _install_fake_vllm_config(monkeypatch):
+                 }, "native all2all backend assertion"
+             cfg = VllmConfig()
+             cfg.additional_config = self.additional_config
++            cfg.model_config = SimpleNamespace(enforce_eager=self.enforce_eager)
+             cfg.parallel_config = SimpleNamespace(
+                 use_ubatching=self.enable_dbo or self.ubatch_size > 1,
+                 all2all_backend=self.all2all_backend,
+                 worker_cls=self.worker_cls,
++                tensor_parallel_size=self.tensor_parallel_size,
++                disable_custom_all_reduce=self.disable_custom_all_reduce,
+             )
+             cfg.__post_init__()
+             return cfg
+ 
+     config_module.VllmConfig = VllmConfig
+-    config_module.logger = SimpleNamespace(debug=lambda *args, **kwargs: None)
++    config_module.logger = SimpleNamespace(
++        debug=lambda *args, **kwargs: None,
++        warning=lambda *args, **kwargs: None,
++    )
+     arg_utils_module.EngineArgs = EngineArgs
+-    arg_utils_module.logger = SimpleNamespace(debug=lambda *args, **kwargs: None)
++    arg_utils_module.logger = SimpleNamespace(
++        debug=lambda *args, **kwargs: None,
++        warning=lambda *args, **kwargs: None,
++    )
+     monkeypatch.setitem(sys.modules, "vllm", vllm_module)
+     monkeypatch.setitem(sys.modules, "vllm.config", config_package)
+     monkeypatch.setitem(sys.modules, "vllm.config.vllm", config_module)
+@@ -90,12 +100,16 @@ def _engine_args(*, active, role="attention", worker_cls="auto"):
+     args.ubatch_size = 1
+     args.all2all_backend = "allgather_reducescatter"
+     args.worker_cls = worker_cls
++    args.enforce_eager = True
++    args.tensor_parallel_size = 1
++    args.disable_custom_all_reduce = False
+     return args
+ 
+ 
+-def _set_fake_platform(*, is_cuda, device_type):
++def _set_fake_platform(*, is_cuda, is_rocm, device_type):
+     sys.modules["vllm.platforms"].current_platform = SimpleNamespace(
+         is_cuda=lambda: is_cuda,
++        is_rocm=lambda: is_rocm,
+         device_type=device_type,
+     )
+ 
+@@ -156,6 +170,7 @@ def test_config_validation_patch_relaxes_repeated_vllm_post_init(monkeypatch):
+         "role",
+         "platform_worker_cls",
+         "is_cuda",
++        "is_rocm",
+         "device_type",
+         "expected_worker_cls",
+     ),
+@@ -164,14 +179,39 @@ def test_config_validation_patch_relaxes_repeated_vllm_post_init(monkeypatch):
+             "attention",
+             VLLM_GPU_WORKER_FQCN,
+             True,
++            False,
++            "cuda",
++            ATTENTION_WORKER_FQCN,
++        ),
++        (
++            "ffn",
++            VLLM_GPU_WORKER_FQCN,
++            True,
++            False,
++            "cuda",
++            FFN_WORKER_FQCN,
++        ),
++        (
++            "attention",
++            VLLM_GPU_WORKER_FQCN,
++            False,
++            True,
+             "cuda",
+             ATTENTION_WORKER_FQCN,
+         ),
+-        ("ffn", VLLM_GPU_WORKER_FQCN, True, "cuda", FFN_WORKER_FQCN),
++        (
++            "ffn",
++            VLLM_GPU_WORKER_FQCN,
++            False,
++            True,
++            "cuda",
++            FFN_WORKER_FQCN,
++        ),
+         (
+             "attention",
+             VLLM_ASCEND_NPU_WORKER_FQCN,
+             False,
++            False,
+             "npu",
+             NPU_ATTENTION_WORKER_FQCN,
+         ),
+@@ -179,6 +219,7 @@ def test_config_validation_patch_relaxes_repeated_vllm_post_init(monkeypatch):
+             "ffn",
+             VLLM_ASCEND_NPU_WORKER_FQCN,
+             False,
++            False,
+             "npu",
+             NPU_FFN_WORKER_FQCN,
+         ),
+@@ -189,12 +230,17 @@ def test_config_validation_patch_auto_selects_afd_worker(
+     role,
+     platform_worker_cls,
+     is_cuda,
++    is_rocm,
+     device_type,
+     expected_worker_cls,
+ ):
+     arg_utils_module, config_module = _install_fake_vllm_config(monkeypatch)
+     config_module.VllmConfig.platform_worker_cls = platform_worker_cls
+-    _set_fake_platform(is_cuda=is_cuda, device_type=device_type)
++    _set_fake_platform(
++        is_cuda=is_cuda,
++        is_rocm=is_rocm,
++        device_type=device_type,
++    )
+     _load_patch_module()
+     args = _engine_args(active=True, role=role)
+ 
+@@ -230,6 +276,47 @@ def test_config_validation_patch_auto_selects_without_ubatching(monkeypatch):
+     assert cfg.parallel_config.worker_cls == FFN_WORKER_FQCN
+ 
+ 
++@pytest.mark.parametrize(
++    (
++        "role",
++        "is_rocm",
++        "enforce_eager",
++        "tensor_parallel_size",
++        "expected_disabled",
++    ),
++    [
++        ("ffn", True, False, 2, True),
++        ("attention", True, False, 2, False),
++        ("ffn", True, True, 2, False),
++        ("ffn", True, False, 1, False),
++        ("ffn", False, False, 2, False),
++    ],
++)
++def test_config_validation_patch_scopes_rocm_ffn_graph_all_reduce_fallback(
++    monkeypatch,
++    role,
++    is_rocm,
++    enforce_eager,
++    tensor_parallel_size,
++    expected_disabled,
++):
++    arg_utils_module, _config_module = _install_fake_vllm_config(monkeypatch)
++    _set_fake_platform(
++        is_cuda=not is_rocm,
++        is_rocm=is_rocm,
++        device_type="cuda",
++    )
++    _load_patch_module()
++    args = _engine_args(active=True, role=role)
++    args.enable_dbo = False
++    args.enforce_eager = enforce_eager
++    args.tensor_parallel_size = tensor_parallel_size
++
++    cfg = arg_utils_module.EngineArgs.create_engine_config(args)
++
++    assert cfg.parallel_config.disable_custom_all_reduce is expected_disabled
++
++
+ def test_config_validation_patch_preserves_non_afd_platform_default(monkeypatch):
+     arg_utils_module, config_module = _install_fake_vllm_config(monkeypatch)
+     config_module.VllmConfig.platform_worker_cls = VLLM_GPU_WORKER_FQCN
+@@ -243,23 +330,28 @@ def test_config_validation_patch_preserves_non_afd_platform_default(monkeypatch)
+ 
+ 
+ @pytest.mark.parametrize(
+-    ("platform_worker_cls", "is_cuda", "device_type"),
++    ("platform_worker_cls", "is_cuda", "is_rocm", "device_type"),
+     [
+-        (VLLM_ASCEND_310P_WORKER_FQCN, False, "npu"),
+-        (VLLM_ASCEND_XLITE_WORKER_FQCN, False, "npu"),
+-        ("other_platform.worker.Worker", False, "xpu"),
+-        (VLLM_GPU_WORKER_FQCN, False, "cuda"),
++        (VLLM_ASCEND_310P_WORKER_FQCN, False, False, "npu"),
++        (VLLM_ASCEND_XLITE_WORKER_FQCN, False, False, "npu"),
++        ("other_platform.worker.Worker", False, False, "xpu"),
++        (VLLM_GPU_WORKER_FQCN, False, False, "cuda"),
+     ],
+ )
+ def test_config_validation_patch_rejects_unsupported_auto_platform(
+     monkeypatch,
+     platform_worker_cls,
+     is_cuda,
++    is_rocm,
+     device_type,
+ ):
+     arg_utils_module, config_module = _install_fake_vllm_config(monkeypatch)
+     config_module.VllmConfig.platform_worker_cls = platform_worker_cls
+-    _set_fake_platform(is_cuda=is_cuda, device_type=device_type)
++    _set_fake_platform(
++        is_cuda=is_cuda,
++        is_rocm=is_rocm,
++        device_type=device_type,
++    )
+     _load_patch_module()
+     args = _engine_args(active=True)
+ 

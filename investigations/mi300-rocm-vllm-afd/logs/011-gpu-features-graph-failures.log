@@ -1,0 +1,65 @@
+GPU feature suite on MI300X
+===========================
+
+Image:
+  vllm/vllm-openai-rocm@sha256:c3457ab4702a5bd665b06d7ba57e6105fe98adc4f5b3d4afcf98ec45551988e0
+
+Model:
+  /model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0
+
+Environment:
+  AFD_GPU_E2E_GPUS=0,1,2,3
+  AFD_GPU_E2E_STARTUP_TIMEOUT=300
+
+Command:
+  python -m pytest -m gpu tests/e2e/features -vv -ra
+
+Collected applicable GPU tests:
+  tests/e2e/features/test_graph_output.py::test_gpu_graph_output_matches_eager
+  tests/e2e/features/test_profiler.py::test_gpu_profiler[eager]
+  tests/e2e/features/test_profiler.py::test_gpu_profiler[graph]
+  tests/e2e/features/test_serving.py::test_gpu_server_health_endpoint
+  tests/e2e/features/test_serving.py::test_gpu_server_models_endpoint
+  tests/e2e/features/test_serving.py::test_gpu_server_completions_endpoint
+  tests/e2e/features/test_tp.py::test_gpu_tp2_runner[eager]
+  tests/e2e/features/test_tp.py::test_gpu_tp2_runner[graph]
+
+Result:
+  test_gpu_graph_output_matches_eager FAILED
+  test_gpu_profiler[eager] PASSED
+  test_gpu_profiler[graph] FAILED
+  test_gpu_server_health_endpoint PASSED
+  test_gpu_server_models_endpoint PASSED
+  test_gpu_server_completions_endpoint PASSED
+  test_gpu_tp2_runner[eager] PASSED
+  test_gpu_tp2_runner[graph] FAILED
+
+  3 failed, 5 passed, 10 deselected in 2482.89s (0:41:22)
+
+Common graph-startup evidence:
+  CUDAGraphMode.FULL_DECODE_ONLY is not supported with
+  TritonMLABackend backend (support: AttentionCGSupport.NEVER); setting
+  cudagraph_mode=PIECEWISE because attention is compiled piecewise
+
+  Capturing CUDA graphs (mixed prefill-decode, PIECEWISE): 0/1
+
+Timeouts:
+  Direct graph fixtures timed out after 900 seconds.
+  The TP=2 graph runner timed out after 300 seconds.
+
+Additional TP=2 graph evidence:
+  No available shared memory broadcast block found in 60 seconds. This is
+  typically because some processes are not running while the others are.
+
+Post-run cleanup:
+  The disposable container was removed.
+  All eight GPUs returned to 283 MiB reported use.
+  No feature-test service remained listening on the relevant ports.
+
+Interpretation:
+  The eager control cases establish that model loading, AFD role separation,
+  serving, profiling, TP=2, and RCCL-facing communication work. The failures
+  are isolated to graph-enabled startup and share the Triton MLA graph-support
+  warning before capture stalls. This log records a filtered view of the raw
+  pytest/container output; it does not assert whether the remedy belongs in
+  configuration, vLLM, or AFD.

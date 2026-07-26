@@ -1,0 +1,40 @@
+TP=2 CUDA graph with AITER disabled
+==================================
+
+Command:
+  VLLM_ROCM_USE_AITER=0 \
+  AFD_GPU_E2E_STARTUP_TIMEOUT=240 \
+  python -m pytest \
+    tests/e2e/features/test_tp_gpu.py::test_deepseek_v2_tp2_graph_e2e \
+    -vv -ra
+
+Confirmed backend selection:
+  FFN: Using TRITON backend for Unquantized MoE
+  Attention: Using TRITON_MLA backend out of ['TRITON_MLA']
+
+Earliest graph boundary:
+  CUDAGraphMode.FULL_DECODE_ONLY is not supported with TritonMLABackend
+  (AttentionCGSupport.NEVER); vLLM changed the Attention runtime to PIECEWISE.
+
+Observed hang:
+  Attention stopped at:
+    Capturing CUDA graphs (mixed prefill-decode, PIECEWISE): 0% 0/1
+  EngineCore then reported no available shared-memory broadcast block at
+  60-second intervals. The Attention API never became ready and the bounded
+  240-second startup wait expired.
+
+FFN evidence:
+  The non-AITER FFN path loaded successfully and registered 27 CUDA graph
+  addresses on each TP/EP rank before Attention stalled. No FFN kernel,
+  OOM, NaN, or explicit graph-capture exception preceded the timeout.
+
+Conclusion:
+  A fully graph-enabled DeepSeek-V2-Lite configuration cannot be debugged
+  end-to-end with AITER disabled in this pinned image. Triton MLA does not
+  support FULL decode graphs and its PIECEWISE fallback is incompatible with
+  AFD's paired Attention/FFN capture protocol. A graph-capable Attention
+  backend (currently AITER MLA) is required to reach serving/replay.
+
+Cleanup:
+  The E2E runner terminated both role servers and the disposable container was
+  removed.

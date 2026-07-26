@@ -1,0 +1,42 @@
+TP=2 role-isolated graph experiment
+===================================
+
+Attention role:
+  VLLM_ROCM_USE_AITER=1
+  TP=2
+  FULL_DECODE_ONLY graph
+  graph capture size 8
+
+FFN role:
+  VLLM_ROCM_USE_AITER=1
+  TP=2
+  forced --enforce-eager
+
+Common scheduler:
+  max_num_seqs=8
+  max_num_batched_tokens=8
+
+Result:
+  Runner exit status: 0
+  Attention FULL graph capture completed.
+  The API became ready.
+  Two requests returned HTTP 200.
+  Both returned:
+    " city of neighborhoods, and each one"
+
+Comparison:
+  Both roles eager:
+    " city of neighborhoods, and each one"
+  Attention graph, FFN eager:
+    " city of neighborhoods, and each one"
+  Attention graph, FFN graph:
+    " city of neighborhoods, and the Castro"
+
+Teardown:
+  The deliberately mismatched graph policies caused FFN connector-loop errors
+  during process shutdown after both successful responses. Normal both-eager
+  and both-graph runs do not show this specific mixed-mode teardown behavior.
+
+Conclusion:
+  The Attention/AITER TP=2 graph path preserves the expected output. The
+  divergence is introduced by the AFD FFN graph cache under TP=2.

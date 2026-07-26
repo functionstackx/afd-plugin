@@ -1,0 +1,25 @@
+$ git diff --check
+[exit code 0]
+
+$ python3 -m pytest -q tests/unit/compat/patches/test_config_validation.py tests/unit/config/test_validation.py
+.........................                                                [100%]
+[exit code 0]
+
+$ docker run --rm -e RUFF_CACHE_DIR=/tmp/ruff-cache -v /home/ubuntu/afd-plugin:/workspace:ro -w /workspace --entrypoint bash vllm/vllm-openai-rocm:v0.19.1 -lc 'python -m pip install -q ruff==0.15.7 && ruff check afd_plugin/validation.py afd_plugin/compat/patches/config_validation.py tests/unit/compat/patches/test_config_validation.py && ruff format --check afd_plugin/validation.py afd_plugin/compat/patches/config_validation.py tests/unit/compat/patches/test_config_validation.py'
+All checks passed!
+3 files already formatted
+[exit code 0]
+
+Architectural review:
+
+- Target: AFD's automatic vLLM platform-worker normalization, which is the
+  component named by both role stack traces.
+- Scope: one platform predicate and two focused ROCm unit cases; no transport,
+  kernel, model, graph, or scheduler behavior changes.
+- Performance: configuration-time boolean checks only; no inference hot-path
+  impact.
+- Compatibility: CUDA and Ascend behavior remain covered; a false/false
+  CUDA-device-type platform remains rejected.
+- Long-term: retain while vLLM exposes separate CUDA/ROCm predicates but shares
+  the standard GPU worker. Remove or simplify if upstream provides a canonical
+  common GPU-worker platform predicate.

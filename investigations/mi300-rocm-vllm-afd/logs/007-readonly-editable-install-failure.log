@@ -1,0 +1,23 @@
+$ docker run --name afd-mi300-baseline --device=/dev/kfd --device=/dev/dri --group-add video --group-add render --ipc=host --cap-add=SYS_PTRACE --security-opt seccomp=unconfined --ulimit memlock=-1 --ulimit stack=67108864 --network host -v /home/ubuntu/afd-plugin:/workspace:ro -v /mnt/vdb/hf-hub-cache/models--deepseek-ai--DeepSeek-V2-Lite:/model-root:ro -w /workspace --entrypoint bash vllm/vllm-openai-rocm:v0.19.1 -lc 'set -e; python -m pip install -e /workspace --no-deps; vllm --version; python -c "import afd_plugin; print(afd_plugin.__version__)"; python tests/e2e/runner.py --model /model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0 --device-backend gpu --num-attention-ranks 1 --num-ffn-ranks 1 --attention-gpus 0 --ffn-gpus 1 --api-port-base 18000 --afd-port 6239 --startup-timeout 300 --max-tokens 8 --common-vllm-arg=--trust-remote-code'
+Obtaining file:///workspace
+  Installing build dependencies: started
+  Installing build dependencies: finished with status 'done'
+  Checking if build backend supports build_editable: started
+  Checking if build backend supports build_editable: finished with status 'done'
+  Getting requirements to build editable: started
+  Getting requirements to build editable: finished with status 'error'
+  error: subprocess-exited-with-error
+
+  × Getting requirements to build editable did not run successfully.
+  │ exit code: 1
+  ╰─> [3 lines of output]
+      running egg_info
+      creating vllm_afd_plugin.egg-info
+      error: could not create 'vllm_afd_plugin.egg-info': Read-only file system
+      [end of output]
+
+ERROR: Failed to build 'file:///workspace' when getting requirements to build editable
+[exit code 1]
+
+Earliest failing stage: plugin build metadata generation. Plugin import, vLLM
+configuration, model loading, RCCL, and AFD runtime were not reached.

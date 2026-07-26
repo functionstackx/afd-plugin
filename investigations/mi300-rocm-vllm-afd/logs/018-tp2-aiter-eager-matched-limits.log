@@ -1,0 +1,27 @@
+Patched TP=2 AITER eager control with matched scheduler limits
+================================================================
+
+Configuration:
+  VLLM_ROCM_USE_AITER=1
+  TP=2
+  enforce eager
+  max_num_seqs=8
+  max_num_batched_tokens=8
+  two requests
+
+Result:
+  Runner exit status: 0
+  Both requests returned HTTP 200.
+  Both returned:
+    " city of neighborhoods, and each one"
+
+Comparison:
+  Matched-limit eager:
+    " city of neighborhoods, and each one"
+  FULL_DECODE_ONLY graph:
+    " city of neighborhoods, and the Castro"
+
+Conclusion:
+  The graph test's scheduler limits do not cause the token difference. The
+  divergence is specific to graph-enabled execution and must next be localized
+  between the Attention/AITER graph and the AFD FFN graph cache.

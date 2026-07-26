@@ -1,0 +1,48 @@
+$ docker run --name afd-mi300-patched-1a1f --device=/dev/kfd --device=/dev/dri --group-add video --group-add render --ipc=host --cap-add=SYS_PTRACE --security-opt seccomp=unconfined --ulimit memlock=-1 --ulimit stack=67108864 --network host -v /home/ubuntu/afd-plugin:/workspace:ro -v /mnt/vdb/hf-hub-cache/models--deepseek-ai--DeepSeek-V2-Lite:/model-root:ro -w /tmp --entrypoint bash vllm/vllm-openai-rocm:v0.19.1 -lc 'set -e; cp -a /workspace /tmp/afd-plugin; cd /tmp/afd-plugin; python -m pip install -e . --no-deps; python tests/e2e/runner.py --model /model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0 --device-backend gpu --num-attention-ranks 1 --num-ffn-ranks 1 --attention-gpus 0 --ffn-gpus 1 --api-port-base 18000 --afd-port 6239 --startup-timeout 300 --max-tokens 8 --common-vllm-arg=--trust-remote-code'
+=== Starting FFN (CUDA_VISIBLE_DEVICES=1) ===
+vllm serve /model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0 --served-model-name deepseek-v2-lite-afd-ffn --data-parallel-size 1 --tensor-parallel-size 1 --enable-expert-parallel --additional-config '{"afd":{"role":"ffn","connector":"P2pNcclAFDConnector","host":"127.0.0.1","port":6239,"num_attention_ranks":1,"num_ffn_ranks":1}}' --enforce-eager --host 127.0.0.1 --port 18001 --trust-remote-code
+
+=== Starting ATTN (CUDA_VISIBLE_DEVICES=0) ===
+vllm serve /model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0 --served-model-name deepseek-v2-lite-afd-attention --data-parallel-size 1 --tensor-parallel-size 1 --enable-expert-parallel --additional-config '{"afd":{"role":"attention","connector":"P2pNcclAFDConnector","host":"127.0.0.1","port":6239,"num_attention_ranks":1,"num_ffn_ranks":1}}' --enforce-eager --host 127.0.0.1 --port 18000 --trust-remote-code
+[ffn] (EngineCore pid=1108) INFO 07-25 22:36:05 [engine_core.py:489] AFD FFN EngineCore started; workers run connector loop.
+[ffn] (EngineCore pid=1108) INFO 07-25 22:36:12 [pynccl.py:111] vLLM is using nccl==2.27.7
+[attention] (EngineCore pid=1115) INFO 07-25 22:36:27 [gpu_model_runner.py:4735] Starting to load model /model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0...
+[attention] (EngineCore pid=1115) INFO 07-25 22:36:29 [rocm.py:496] Using TRITON_MLA backend out of potential backends: ['TRITON_MLA'].
+[attention] (EngineCore pid=1115) INFO 07-25 22:36:30 [default_loader.py:384] Loading weights took 1.36 seconds
+[attention] (EngineCore pid=1115) INFO 07-25 22:36:30 [gpu_model_runner.py:4820] Model loading took 1.59 GiB memory and 2.229454 seconds
+[attention] (EngineCore pid=1115) INFO 07-25 22:36:43 [gpu_worker.py:436] Available KV cache memory: 166.76 GiB
+[attention] (APIServer pid=56) INFO 07-25 22:36:45 [api_server.py:596] Starting vLLM server on http://127.0.0.1:18000
+[attention] (APIServer pid=56) INFO:     Application startup complete.
+[attention] (APIServer pid=56) INFO:     127.0.0.1:34564 - "GET /v1/models HTTP/1.1" 200 OK
+
+Attention API is ready at http://127.0.0.1:18000/v1/models
+[attention] (APIServer pid=56) INFO:     127.0.0.1:34578 - "POST /v1/completions HTTP/1.1" 200 OK
+
+=== Completion response: request 0 ===
+{
+  "id": "cmpl-843b3b101051a888",
+  "object": "text_completion",
+  "created": 1785019005,
+  "model": "deepseek-v2-lite-afd-attention",
+  "choices": [
+    {
+      "index": 0,
+      "text": " city of neighborhoods, and each one has",
+      "finish_reason": "length"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 4,
+    "total_tokens": 12,
+    "completion_tokens": 8
+  }
+}
+[exit code 0]
+
+$ docker ps -a --filter name=^/afd-mi300-patched-1a1f$ --format '{{.ID}} {{.Status}} {{.Names}}'
+0bbb19d109b3 Exited (0) 6 seconds ago afd-mi300-patched-1a1f
+$ ss -ltn | grep -E ':(18000|18001|6239)[[:space:]]'
+$ amd-smi metric --mem-usage --usage --power --temperature --gpu 0 1 --csv
+gpu,gfx_activity,umc_activity,mm_activity,vcn_activity,jpeg_activity,socket_power,gfx_voltage,soc_voltage,mem_voltage,throttle_status,power_management,edge,hotspot,mem,total_vram,used_vram,free_vram,total_visible_vram,used_visible_vram,free_visible_vram,total_gtt,used_gtt,free_gtt
+0,0,0,N/A,"[0, 0, 0, 0]","[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]",130,N/A,N/A,N/A,UNTHROTTLED,ENABLED,N/A,44,32,196592,283,196309,196592,283,196309,1007906,20,1007886
+1,0,0,N/A,"[0, 0, 0, 0]","[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]",124,N/A,N/A,N/A,UNTHROTTLED,ENABLED,N/A,41,32,196592,283,196309,196592,283,196309,1007906,20,1007886

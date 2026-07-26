@@ -1,0 +1,23 @@
+Unmodified TP=2 graph test with automatic FFN RCCL fallback
+===========================================================
+
+Command:
+  VLLM_ROCM_USE_AITER=1 \
+  python -m pytest \
+    tests/e2e/features/test_tp_gpu.py::test_deepseek_v2_tp2_graph_e2e \
+    -vv -ra
+
+No explicit --disable-custom-all-reduce argument was provided to either role.
+
+Result:
+  PASSED
+  1 passed in 155.37s
+
+Interpretation:
+  The plugin-owned config patch automatically applies the ROCm FFN TP>1 graph
+  fallback early enough for worker initialization. The repository's unchanged
+  TP2 graph E2E contract now passes with exact output parity.
+
+Cleanup:
+  Pytest and the E2E runner exited cleanly; the disposable container was
+  removed.

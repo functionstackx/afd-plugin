@@ -1,0 +1,27 @@
+TP=2 FULL graph with FFN-only custom all-reduce fallback
+========================================================
+
+Command delta:
+  VLLM_ROCM_USE_AITER=1
+  FFN only: --disable-custom-all-reduce
+  Attention: default custom all-reduce
+
+Confirmed configs:
+  FFN disable_custom_all_reduce=True
+  Attention disable_custom_all_reduce=False
+
+Result:
+  Attention retained and registered 28 custom-all-reduce graph addresses.
+  FFN used the standard RCCL path. AITER qh16 MLA loaded, both FULL graphs
+  captured, the API became ready, and both HTTP-200 requests returned:
+    " city of neighborhoods, and each one"
+  Both responses matched the eager reference and oracle.
+
+Conclusion:
+  The minimal remedy is FFN-role-only. On ROCm graph runs with TP>1, AFD should
+  disable vLLM custom all-reduce for FFN while leaving Attention, eager runs,
+  and TP1 unchanged.
+
+Cleanup:
+  Both role servers exited through the runner and the disposable container was
+  removed.

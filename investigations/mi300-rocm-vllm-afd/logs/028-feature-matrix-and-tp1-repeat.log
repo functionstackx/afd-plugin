@@ -1,0 +1,53 @@
+Experiment: automatic-fallback GPU feature matrix and isolated TP1 graph repeat
+Date: 2026-07-26 UTC
+Image: vllm/vllm-openai-rocm:v0.19.1
+Image digest: sha256:c3457ab4702a5bd665b06d7ba57e6105fe98adc4f5b3d4afcf98ec45551988e0
+Model revision: 604d5664dddd88a0433dbae533b7fe9472482de0
+Environment: VLLM_ROCM_USE_AITER=1
+
+Full feature command:
+  python -m pytest -m gpu tests/e2e/features -vv -ra
+
+Full feature result:
+  collected 18 items / 10 deselected / 8 selected
+  7 passed, 1 failed in 653.84s
+
+Passed:
+  test_gpu_profiler_produces_traces_eager
+  test_gpu_profiler_produces_traces_graph
+  test_completions_basic
+  test_completions_usage_stats
+  test_completions_invalid_model
+  test_deepseek_v2_tp2_eager_e2e
+  test_deepseek_v2_tp2_graph_e2e
+
+Failed:
+  test_graph_output_matches_eager_1a1f
+
+Failure:
+  CUDA graph output 0 diverged from the separately initialized eager server.
+  Eager:  ' .. 42.\n\n## What is the answer to life the'
+  Graph:  ' 42.\n\nThe answer to life, the universe, and everything'
+
+Both servers returned HTTP 200. The graph server loaded the MI300 AITER MLA
+kernel, captured FULL decode graphs, served all three requests, and shut down
+without a kernel, NaN, OOM, RCCL, or server error. The request helper explicitly
+sent temperature=0.0. The TP2 graph case passed in the same process and used the
+automatic FFN RCCL fallback.
+
+Fresh isolated repeat command:
+  python -m pytest -m gpu tests/e2e/features/test_graph_gpu.py -q -ra
+
+Fresh isolated repeat result:
+  . [100%]
+  exit status 0
+
+Conclusion:
+  The TP1 graph/eager text oracle is not repeatable across independently
+  initialized eager and graph AITER processes on this pinned ROCm stack. The
+  exact test passed in the original AITER discriminator, the earlier complete
+  AITER feature run, and this fresh repeat, but failed once in the final matrix.
+  Graph capture, replay, repeated serving, profiler graph mode, and TP2 graph
+  mode are operational. This intermittent cross-process greedy-token mismatch
+  remains a verification risk and must be reported separately from the fixed,
+  deterministic TP2 custom-all-reduce corruption.

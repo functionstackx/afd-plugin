@@ -1,0 +1,35 @@
+EXPLICIT POST-REQUEST HEALTH VERIFICATION
+Date (UTC): 2026-07-26
+Image: vllm/vllm-openai-rocm:v0.19.1
+Model revision: 604d5664dddd88a0433dbae533b7fe9472482de0
+Environment: VLLM_ROCM_USE_AITER=1
+Topology: eager 1A1F, Attention GPU 6, FFN GPU 7
+Harness:
+  /home/ubuntu/afd-plugin/investigations/mi300-rocm-vllm-afd/run_final_health.py
+
+Assertions executed:
+  1. Start a fresh 1A1F server.
+  2. POST three sequential OpenAI completion requests with prompt "hello",
+     max_tokens=128, and temperature=0.0.
+  3. Require HTTP 200, a non-empty choices list, and non-empty generated text
+     for every request.
+  4. GET /health after the third completion and require HTTP 200.
+
+Observed result:
+  request 1/3: HTTP 200, non-empty generated text
+  request 2/3: HTTP 200, non-empty generated text
+  request 3/3: HTTP 200, non-empty generated text
+  post-request /health: HTTP 200
+  harness exit status: 0
+
+Errors:
+  kernel faults: none
+  NaNs: none
+  OOMs: none
+  RCCL/distributed-runtime errors: none
+  completion/API errors: none
+  leaked server processes after harness cleanup: none
+
+The FFN API process prints vLLM's KeyboardInterrupt("terminated") traceback
+when the harness sends SIGTERM during successful cleanup. This occurs after
+all assertions and does not change the zero harness status.

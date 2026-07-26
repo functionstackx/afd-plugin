@@ -1,0 +1,32 @@
+Selective AITER MLA with non-AITER MoE TP=2 graph experiment
+============================================================
+
+Hypothesis:
+  AITER fused MoE is incompatible with the plugin-owned FFN CUDA graph under
+  TP=2/EP=2. Keep AITER globally enabled for graph-capable MLA while setting
+  VLLM_ROCM_USE_AITER_MOE=0.
+
+Command:
+  VLLM_ROCM_USE_AITER=1 \
+  VLLM_ROCM_USE_AITER_MOE=0 \
+  python -m pytest \
+    tests/e2e/features/test_tp_gpu.py::test_deepseek_v2_tp2_graph_e2e \
+    -vv -ra
+
+Runtime result:
+  The FFN engine omitted the AITER MoE custom op, while Attention retained
+  AITER MLA and loaded the qh16 gfx942 decode kernel. Both TP workers and
+  FULL decode graphs initialized successfully. Two HTTP-200 completions were
+  identical:
+    " city of thesaurus.\n夹"
+  The eager reference remains:
+    " city of neighborhoods, and each one"
+
+Conclusion:
+  Disproven. The divergence is not specific to AITER's fused MoE kernel.
+  It persists with the alternate MoE path and therefore belongs to the
+  plugin-owned FFN graph's distributed/EP execution contract or graph context.
+
+Cleanup:
+  The pytest runner terminated both role servers. The disposable Docker
+  container exited and was removed.

@@ -1,0 +1,35 @@
+ROCM_AITER_TRITON_MLA source inspection
+=======================================
+
+Pinned source:
+  /usr/local/lib/python3.12/dist-packages/vllm/v1/attention/backends/mla/aiter_triton_mla.py
+
+Class relationship:
+  class AiterTritonMLABackend(AiterMLABackend)
+
+Backend override:
+  get_impl_cls() returns AiterTritonMLAImpl
+
+Implementation relationship:
+  class AiterTritonMLAImpl(AiterMLAImpl)
+
+The implementation override replaces the variable-length prefill attention
+function with aiter.ops.triton.mha.flash_attn_varlen_func.
+
+Inherited metadata behavior:
+  AiterTritonMLABackend does not override get_builder_cls().
+  It therefore inherits AiterMLABackend.get_builder_cls(), which returns
+  AiterMLAMetadataBuilder.
+
+  AiterMLAMetadataBuilder.__init__ calls:
+    get_mla_metadata_info_v1(..., self._num_attention_heads, ...)
+
+  The installed AITER implementation begins that function with:
+    assert num_head_qo % 16 == 0
+
+Conclusion:
+  Selecting ROCM_AITER_TRITON_MLA cannot avoid the DeepSeek-V2-Lite TP=2
+  startup failure because metadata initialization fails before the hybrid
+  implementation's Triton prefill method is used. This alternative is
+  disproven directly from the pinned implementation and does not warrant a
+  redundant multi-minute launch.

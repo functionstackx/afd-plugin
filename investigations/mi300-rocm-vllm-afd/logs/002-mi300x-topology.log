@@ -1,0 +1,118 @@
+$ PYTHONNOUSERSITE=1 amd-smi list
+GPU: 0
+    BDF: 0002:00:01.0
+    UUID: bcff74a1-0000-1000-8021-9ee4fb78e9ba
+
+GPU: 1
+    BDF: 0002:00:02.0
+    UUID: 57ff74a1-0000-1000-80dc-bd3c943c5f3a
+
+GPU: 2
+    BDF: 0002:00:03.0
+    UUID: 0fff74a1-0000-1000-804e-4eb13eebae67
+
+GPU: 3
+    BDF: 0002:00:04.0
+    UUID: 53ff74a1-0000-1000-80f5-cf511921a14a
+
+GPU: 4
+    BDF: 0003:00:01.0
+    UUID: c7ff74a1-0000-1000-809b-c0b6e80a919b
+
+GPU: 5
+    BDF: 0003:00:02.0
+    UUID: 05ff74a1-0000-1000-8087-133c4cff3008
+
+GPU: 6
+    BDF: 0003:00:03.0
+    UUID: 47ff74a1-0000-1000-808d-524fedb9386f
+
+GPU: 7
+    BDF: 0003:00:04.0
+    UUID: a5ff74a1-0000-1000-8060-696b14ee4854
+
+$ lspci -Dnn | rg 'Aqua Vanjaram'
+0002:00:01.0 Processing accelerators [1200]: Advanced Micro Devices, Inc. [AMD/ATI] Aqua Vanjaram [Instinct MI300X] [1002:74a1]
+0002:00:02.0 Processing accelerators [1200]: Advanced Micro Devices, Inc. [AMD/ATI] Aqua Vanjaram [Instinct MI300X] [1002:74a1]
+0002:00:03.0 Processing accelerators [1200]: Advanced Micro Devices, Inc. [AMD/ATI] Aqua Vanjaram [Instinct MI300X] [1002:74a1]
+0002:00:04.0 Processing accelerators [1200]: Advanced Micro Devices, Inc. [AMD/ATI] Aqua Vanjaram [Instinct MI300X] [1002:74a1]
+0003:00:01.0 Processing accelerators [1200]: Advanced Micro Devices, Inc. [AMD/ATI] Aqua Vanjaram [Instinct MI300X] [1002:74a1]
+0003:00:02.0 Processing accelerators [1200]: Advanced Micro Devices, Inc. [AMD/ATI] Aqua Vanjaram [Instinct MI300X] [1002:74a1]
+0003:00:03.0 Processing accelerators [1200]: Advanced Micro Devices, Inc. [AMD/ATI] Aqua Vanjaram [Instinct MI300X] [1002:74a1]
+0003:00:04.0 Processing accelerators [1200]: Advanced Micro Devices, Inc. [AMD/ATI] Aqua Vanjaram [Instinct MI300X] [1002:74a1]
+
+$ PYTHONNOUSERSITE=1 rocm-smi --showtopo
+============================ ROCm System Management Interface ============================
+================================ Weight between two GPUs =================================
+       GPU0         GPU1         GPU2         GPU3         GPU4         GPU5         GPU6         GPU7
+GPU0   0            15           15           15           15           15           15           15
+GPU1   15           0            15           15           15           15           15           15
+GPU2   15           15           0            15           15           15           15           15
+GPU3   15           15           15           0            15           15           15           15
+GPU4   15           15           15           15           0            15           15           15
+GPU5   15           15           15           15           15           0            15           15
+GPU6   15           15           15           15           15           15           0            15
+GPU7   15           15           15           15           15           15           15           0
+
+================================= Hops between two GPUs ==================================
+       GPU0         GPU1         GPU2         GPU3         GPU4         GPU5         GPU6         GPU7
+GPU0   0            1            1            1            1            1            1            1
+GPU1   1            0            1            1            1            1            1            1
+GPU2   1            1            0            1            1            1            1            1
+GPU3   1            1            1            0            1            1            1            1
+GPU4   1            1            1            1            0            1            1            1
+GPU5   1            1            1            1            1            0            1            1
+GPU6   1            1            1            1            1            1            0            1
+GPU7   1            1            1            1            1            1            1            0
+
+=============================== Link Type between two GPUs ===============================
+       GPU0         GPU1         GPU2         GPU3         GPU4         GPU5         GPU6         GPU7
+GPU0   0            XGMI         XGMI         XGMI         XGMI         XGMI         XGMI         XGMI
+GPU1   XGMI         0            XGMI         XGMI         XGMI         XGMI         XGMI         XGMI
+GPU2   XGMI         XGMI         0            XGMI         XGMI         XGMI         XGMI         XGMI
+GPU3   XGMI         XGMI         XGMI         0            XGMI         XGMI         XGMI         XGMI
+GPU4   XGMI         XGMI         XGMI         XGMI         0            XGMI         XGMI         XGMI
+GPU5   XGMI         XGMI         XGMI         XGMI         XGMI         0            XGMI         XGMI
+GPU6   XGMI         XGMI         XGMI         XGMI         XGMI         XGMI         0            XGMI
+GPU7   XGMI         XGMI         XGMI         XGMI         XGMI         XGMI         XGMI         0
+
+======================================= Numa Nodes =======================================
+GPU[0]		: (Topology) Numa Node: 0
+GPU[0]		: (Topology) Numa Affinity: 0
+GPU[1]		: (Topology) Numa Node: 0
+GPU[1]		: (Topology) Numa Affinity: 0
+GPU[2]		: (Topology) Numa Node: 0
+GPU[2]		: (Topology) Numa Affinity: 0
+GPU[3]		: (Topology) Numa Node: 0
+GPU[3]		: (Topology) Numa Affinity: 0
+GPU[4]		: (Topology) Numa Node: 1
+GPU[4]		: (Topology) Numa Affinity: 1
+GPU[5]		: (Topology) Numa Node: 1
+GPU[5]		: (Topology) Numa Affinity: 1
+GPU[6]		: (Topology) Numa Node: 1
+GPU[6]		: (Topology) Numa Affinity: 1
+GPU[7]		: (Topology) Numa Node: 1
+GPU[7]		: (Topology) Numa Affinity: 1
+================================== End of ROCm SMI Log ===================================
+
+$ amd-smi static --asic --bus --vbios --driver --limit --csv
+gpu,market_name,vendor_id,vendor_name,subvendor_id,device_id,rev_id,asic_serial,oam_id,bdf,max_pcie_width,max_pcie_speed,pcie_interface_version,slot_type,name,build_date,part_number,version,max_power,min_power,socket_power,slowdown_edge_temperature,slowdown_hotspot_temperature,slowdown_vram_temperature,shutdown_edge_temperature,shutdown_hotspot_temperature,shutdown_vram_temperature
+0,MI300X-O,0x1002,Advanced Micro Devices Inc. [AMD/ATI],0x1002,0x74a1,0x00,0xBC219EE4FB78E9BA,7,0002:00:01.0,16,32,Gen 5,OAM,amdgpu,2024/08/06 18:01,113-M3000100-102,6.8.5,750,0,750,N/A,100,105,N/A,110,115
+1,MI300X-O,0x1002,Advanced Micro Devices Inc. [AMD/ATI],0x1002,0x74a1,0x00,0x57DCBD3C943C5F3A,6,0002:00:02.0,16,32,Gen 5,OAM,amdgpu,2024/08/06 18:01,113-M3000100-102,6.8.5,750,0,750,N/A,100,105,N/A,110,115
+2,MI300X-O,0x1002,Advanced Micro Devices Inc. [AMD/ATI],0x1002,0x74a1,0x00,0x0F4E4EB13EEBAE67,4,0002:00:03.0,16,32,Gen 5,OAM,amdgpu,2024/08/06 18:01,113-M3000100-102,6.8.5,750,0,750,N/A,100,105,N/A,110,115
+3,MI300X-O,0x1002,Advanced Micro Devices Inc. [AMD/ATI],0x1002,0x74a1,0x00,0x53F5CF511921A14A,5,0002:00:04.0,16,32,Gen 5,OAM,amdgpu,2024/08/06 18:01,113-M3000100-102,6.8.5,750,0,750,N/A,100,105,N/A,110,115
+4,MI300X-O,0x1002,Advanced Micro Devices Inc. [AMD/ATI],0x1002,0x74a1,0x00,0xC79BC0B6E80A919B,3,0003:00:01.0,16,32,Gen 5,OAM,amdgpu,2024/08/06 18:01,113-M3000100-102,6.8.5,750,0,750,N/A,100,105,N/A,110,115
+5,MI300X-O,0x1002,Advanced Micro Devices Inc. [AMD/ATI],0x1002,0x74a1,0x00,0x0587133C4CFF3008,2,0003:00:02.0,16,32,Gen 5,OAM,amdgpu,2024/08/06 18:01,113-M3000100-102,6.8.5,750,0,750,N/A,100,105,N/A,110,115
+6,MI300X-O,0x1002,Advanced Micro Devices Inc. [AMD/ATI],0x1002,0x74a1,0x00,0x478D524FEDB9386F,0,0003:00:03.0,16,32,Gen 5,OAM,amdgpu,2024/08/06 18:01,113-M3000100-102,6.8.5,750,0,750,N/A,100,105,N/A,110,115
+7,MI300X-O,0x1002,Advanced Micro Devices Inc. [AMD/ATI],0x1002,0x74a1,0x00,0xA560696B14EE4854,1,0003:00:04.0,16,32,Gen 5,OAM,amdgpu,2024/08/06 18:01,113-M3000100-102,6.8.5,750,0,750,N/A,100,105,N/A,110,115
+
+$ amd-smi metric --mem-usage --usage --power --temperature --csv
+gpu,gfx_activity,umc_activity,mm_activity,vcn_activity,jpeg_activity,socket_power,gfx_voltage,soc_voltage,mem_voltage,throttle_status,power_management,edge,hotspot,mem,total_vram,used_vram,free_vram,total_visible_vram,used_visible_vram,free_visible_vram,total_gtt,used_gtt,free_gtt
+0,0,0,N/A,"[0, 0, 0, 0]","[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]",129,N/A,N/A,N/A,UNTHROTTLED,ENABLED,N/A,43,32,196592,283,196309,196592,283,196309,1007906,20,1007886
+1,0,0,N/A,"[0, 0, 0, 0]","[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]",123,N/A,N/A,N/A,UNTHROTTLED,ENABLED,N/A,39,31,196592,283,196309,196592,283,196309,1007906,20,1007886
+2,0,0,N/A,"[0, 0, 0, 0]","[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]",128,N/A,N/A,N/A,UNTHROTTLED,ENABLED,N/A,41,31,196592,283,196309,196592,283,196309,1007906,20,1007886
+3,0,0,N/A,"[0, 0, 0, 0]","[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]",122,N/A,N/A,N/A,UNTHROTTLED,ENABLED,N/A,38,30,196592,283,196309,196592,283,196309,1007906,20,1007886
+4,0,0,N/A,"[0, 0, 0, 0]","[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]",130,N/A,N/A,N/A,UNTHROTTLED,ENABLED,N/A,40,33,196592,283,196309,196592,283,196309,1007906,20,1007886
+5,0,0,N/A,"[0, 0, 0, 0]","[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]",120,N/A,N/A,N/A,UNTHROTTLED,ENABLED,N/A,39,30,196592,283,196309,196592,283,196309,1007906,20,1007886
+6,0,0,N/A,"[0, 0, 0, 0]","[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]",127,N/A,N/A,N/A,UNTHROTTLED,ENABLED,N/A,39,32,196592,283,196309,196592,283,196309,1007906,20,1007886
+7,0,0,N/A,"[0, 0, 0, 0]","[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]",124,N/A,N/A,N/A,UNTHROTTLED,ENABLED,N/A,40,31,196592,283,196309,196592,283,196309,1007906,20,1007886

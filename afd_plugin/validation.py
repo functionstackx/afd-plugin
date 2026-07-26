@@ -71,13 +71,13 @@ def afd_worker_qualname_for_platform_default(
     role: str,
     platform_worker_qualname: str,
     *,
-    is_cuda: bool,
+    is_gpu: bool,
     device_type: str,
 ) -> str:
     """Select an AFD worker from the platform's normalized default worker."""
 
     normalized_platform_worker = normalize_qualname(platform_worker_qualname)
-    if is_cuda and normalized_platform_worker == VLLM_GPU_WORKER_FQCN:
+    if is_gpu and normalized_platform_worker == VLLM_GPU_WORKER_FQCN:
         return expected_worker_qualname(role)
     if (
         device_type == "npu"

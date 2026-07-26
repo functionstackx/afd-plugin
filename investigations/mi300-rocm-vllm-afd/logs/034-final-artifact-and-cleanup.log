@@ -1,0 +1,34 @@
+FINAL ARTIFACT AND CLEANUP
+Date (UTC): 2026-07-26
+
+final.patch:
+  path: /home/ubuntu/afd-plugin/investigations/mi300-rocm-vllm-afd/final.patch
+  size: 634 lines
+  sha256: 30c5898759a47d339c3a5f1abce91cce8c70bd3abb27dff8d8dca4fdb5c0b053
+  reverse apply check against the verified detached worktree: pass
+
+Files represented:
+  afd_plugin/__init__.py
+  afd_plugin/compat/patches/config_validation.py
+  afd_plugin/compat/patches/rocm_aiter_mla.py
+  afd_plugin/validation.py
+  tests/unit/compat/patches/test_config_validation.py
+
+Repository working tree:
+   M afd_plugin/__init__.py
+   M afd_plugin/compat/patches/config_validation.py
+   M afd_plugin/validation.py
+   M tests/unit/compat/patches/test_config_validation.py
+  ?? afd_plugin/compat/patches/rocm_aiter_mla.py
+
+This is the intentional final patch state; no unrelated files changed.
+
+Cleanup:
+  running Docker containers: none
+  running vLLM or investigation harness processes: none
+  GPU busy percentage: 0 on GPUs 0-7
+  GPU allocated VRAM percentage: 0 on GPUs 0-7
+  temporary detached worktree: removed
+  temporary isolated Git index: removed
+  remaining Git worktree:
+    /home/ubuntu/afd-plugin ea7c56a [main]

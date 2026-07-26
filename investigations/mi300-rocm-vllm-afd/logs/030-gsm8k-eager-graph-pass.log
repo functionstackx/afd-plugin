@@ -1,0 +1,86 @@
+GSM8K ACCURACY VERIFICATION
+Date (UTC): 2026-07-26
+Image: vllm/vllm-openai-rocm:v0.19.1
+Model: /model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0
+Backend: GPU / ROCm / VLLM_ROCM_USE_AITER=1
+Topology: 1 Attention rank on GPU 0 + 1 FFN rank on GPU 1
+Evaluator: lm-eval 0.4.12 local-completions, gsm8k, full 1319
+Generation: 5-shot task defaults, temperature=0.0, max_tokens=512
+Client concurrency: 8
+Effective threshold: 0.15
+
+Eager launch:
+  _launch_afd_server(
+      backend="gpu",
+      model=MODEL,
+      attention_devices=["0"],
+      ffn_devices=["1"],
+      common_vllm_args=["--trust-remote-code"],
+  )
+
+Eager evaluator output:
+  Requesting API: 100%|██████████| 1319/1319
+  exact_match,flexible-extract = 0.3745
+  exact_match,strict-match = 0.3715
+  [accuracy-result] mode=eager strict_exact_match=0.3715
+  Result: PASS
+
+Initial graph launch:
+  cuda_graph_full_decode_only=True
+  cudagraph_capture_size=8
+
+Initial graph scheduler evidence:
+  max_num_seqs=8
+  max_num_batched_tokens=8
+  cudagraph_mode=FULL_DECODE_ONLY
+  cudagraph_capture_sizes=[8]
+  Avg prompt throughput: 129.9-159.7 tokens/s
+  Avg generation throughput: 4.7-15.0 tokens/s
+  Running: 1-2 requests
+  Waiting: 6-7 requests
+  Progress: 21/1319 after 04:19
+  Projected duration: approximately four hours
+
+Conclusion:
+  The e2e runner coupled the capture batch size to the scheduler token budget.
+  Eight-token chunked prefills made this full-prompt accuracy run
+  non-diagnostic and pathologically slow. It was stopped cleanly; no runtime
+  or correctness error occurred.
+
+Corrected graph launch:
+  cuda_graph_full_decode_only=True
+  cudagraph_capture_size=8
+  common_vllm_args=[
+      "--trust-remote-code",
+      "--max-num-batched-tokens",
+      "8192",
+  ]
+
+vLLM effective graph configuration:
+  max_num_batched_tokens=8192
+  max_num_seqs=8
+  cudagraph_mode=FULL_DECODE_ONLY
+  cudagraph_capture_sizes=[8]
+  max_cudagraph_capture_size=8
+  enforce_eager=False
+
+Corrected graph evaluator output:
+  Requesting API: 100%|██████████| 1319/1319
+  [accuracy-result] mode=graph strict_exact_match=0.37680060652009095
+  Result: PASS
+
+Comparison:
+  eager strict exact match: 0.3715
+  graph strict exact match: 0.37680060652009095
+  absolute difference: 0.00530060652009095
+  both modes exceed 0.15: yes
+  kernel errors: none
+  NaNs: none
+  OOMs: none
+  distributed-runtime errors: none
+  HTTP errors: none
+  Result under user-provided criterion: PASS; the earlier isolated exact-text
+  graph/eager mismatch is non-blocking because full GSM8K passes in both modes.
+
+Harness:
+  /home/ubuntu/afd-plugin/investigations/mi300-rocm-vllm-afd/run_gsm8k_concurrent.py

@@ -29,6 +29,7 @@ def _install_fake_vllm_config(monkeypatch):
     platforms_module = types.ModuleType("vllm.platforms")
     platforms_module.current_platform = SimpleNamespace(
         is_cuda=lambda: True,
+        is_rocm=lambda: False,
         device_type="cuda",
     )
 
@@ -55,18 +56,27 @@ def _install_fake_vllm_config(monkeypatch):
                 }, "native all2all backend assertion"
             cfg = VllmConfig()
             cfg.additional_config = self.additional_config
+            cfg.model_config = SimpleNamespace(enforce_eager=self.enforce_eager)
             cfg.parallel_config = SimpleNamespace(
                 use_ubatching=self.enable_dbo or self.ubatch_size > 1,
                 all2all_backend=self.all2all_backend,
                 worker_cls=self.worker_cls,
+                tensor_parallel_size=self.tensor_parallel_size,
+                disable_custom_all_reduce=self.disable_custom_all_reduce,
             )
             cfg.__post_init__()
             return cfg
 
     config_module.VllmConfig = VllmConfig
-    config_module.logger = SimpleNamespace(debug=lambda *args, **kwargs: None)
+    config_module.logger = SimpleNamespace(
+        debug=lambda *args, **kwargs: None,
+        warning=lambda *args, **kwargs: None,
+    )
     arg_utils_module.EngineArgs = EngineArgs
-    arg_utils_module.logger = SimpleNamespace(debug=lambda *args, **kwargs: None)
+    arg_utils_module.logger = SimpleNamespace(
+        debug=lambda *args, **kwargs: None,
+        warning=lambda *args, **kwargs: None,
+    )
     monkeypatch.setitem(sys.modules, "vllm", vllm_module)
     monkeypatch.setitem(sys.modules, "vllm.config", config_package)
     monkeypatch.setitem(sys.modules, "vllm.config.vllm", config_module)
@@ -90,12 +100,16 @@ def _engine_args(*, active, role="attention", worker_cls="auto"):
     args.ubatch_size = 1
     args.all2all_backend = "allgather_reducescatter"
     args.worker_cls = worker_cls
+    args.enforce_eager = True
+    args.tensor_parallel_size = 1
+    args.disable_custom_all_reduce = False
     return args
 
 
-def _set_fake_platform(*, is_cuda, device_type):
+def _set_fake_platform(*, is_cuda, is_rocm, device_type):
     sys.modules["vllm.platforms"].current_platform = SimpleNamespace(
         is_cuda=lambda: is_cuda,
+        is_rocm=lambda: is_rocm,
         device_type=device_type,
     )
 
@@ -156,6 +170,7 @@ def test_config_validation_patch_relaxes_repeated_vllm_post_init(monkeypatch):
         "role",
         "platform_worker_cls",
         "is_cuda",
+        "is_rocm",
         "device_type",
         "expected_worker_cls",
     ),
@@ -164,13 +179,38 @@ def test_config_validation_patch_relaxes_repeated_vllm_post_init(monkeypatch):
             "attention",
             VLLM_GPU_WORKER_FQCN,
             True,
+            False,
             "cuda",
             ATTENTION_WORKER_FQCN,
         ),
-        ("ffn", VLLM_GPU_WORKER_FQCN, True, "cuda", FFN_WORKER_FQCN),
+        (
+            "ffn",
+            VLLM_GPU_WORKER_FQCN,
+            True,
+            False,
+            "cuda",
+            FFN_WORKER_FQCN,
+        ),
+        (
+            "attention",
+            VLLM_GPU_WORKER_FQCN,
+            False,
+            True,
+            "cuda",
+            ATTENTION_WORKER_FQCN,
+        ),
+        (
+            "ffn",
+            VLLM_GPU_WORKER_FQCN,
+            False,
+            True,
+            "cuda",
+            FFN_WORKER_FQCN,
+        ),
         (
             "attention",
             VLLM_ASCEND_NPU_WORKER_FQCN,
+            False,
             False,
             "npu",
             NPU_ATTENTION_WORKER_FQCN,
@@ -178,6 +218,7 @@ def test_config_validation_patch_relaxes_repeated_vllm_post_init(monkeypatch):
         (
             "ffn",
             VLLM_ASCEND_NPU_WORKER_FQCN,
+            False,
             False,
             "npu",
             NPU_FFN_WORKER_FQCN,
@@ -189,12 +230,17 @@ def test_config_validation_patch_auto_selects_afd_worker(
     role,
     platform_worker_cls,
     is_cuda,
+    is_rocm,
     device_type,
     expected_worker_cls,
 ):
     arg_utils_module, config_module = _install_fake_vllm_config(monkeypatch)
     config_module.VllmConfig.platform_worker_cls = platform_worker_cls
-    _set_fake_platform(is_cuda=is_cuda, device_type=device_type)
+    _set_fake_platform(
+        is_cuda=is_cuda,
+        is_rocm=is_rocm,
+        device_type=device_type,
+    )
     _load_patch_module()
     args = _engine_args(active=True, role=role)
 
@@ -230,6 +276,47 @@ def test_config_validation_patch_auto_selects_without_ubatching(monkeypatch):
     assert cfg.parallel_config.worker_cls == FFN_WORKER_FQCN
 
 
+@pytest.mark.parametrize(
+    (
+        "role",
+        "is_rocm",
+        "enforce_eager",
+        "tensor_parallel_size",
+        "expected_disabled",
+    ),
+    [
+        ("ffn", True, False, 2, True),
+        ("attention", True, False, 2, False),
+        ("ffn", True, True, 2, False),
+        ("ffn", True, False, 1, False),
+        ("ffn", False, False, 2, False),
+    ],
+)
+def test_config_validation_patch_scopes_rocm_ffn_graph_all_reduce_fallback(
+    monkeypatch,
+    role,
+    is_rocm,
+    enforce_eager,
+    tensor_parallel_size,
+    expected_disabled,
+):
+    arg_utils_module, _config_module = _install_fake_vllm_config(monkeypatch)
+    _set_fake_platform(
+        is_cuda=not is_rocm,
+        is_rocm=is_rocm,
+        device_type="cuda",
+    )
+    _load_patch_module()
+    args = _engine_args(active=True, role=role)
+    args.enable_dbo = False
+    args.enforce_eager = enforce_eager
+    args.tensor_parallel_size = tensor_parallel_size
+
+    cfg = arg_utils_module.EngineArgs.create_engine_config(args)
+
+    assert cfg.parallel_config.disable_custom_all_reduce is expected_disabled
+
+
 def test_config_validation_patch_preserves_non_afd_platform_default(monkeypatch):
     arg_utils_module, config_module = _install_fake_vllm_config(monkeypatch)
     config_module.VllmConfig.platform_worker_cls = VLLM_GPU_WORKER_FQCN
@@ -243,23 +330,28 @@ def test_config_validation_patch_preserves_non_afd_platform_default(monkeypatch)
 
 
 @pytest.mark.parametrize(
-    ("platform_worker_cls", "is_cuda", "device_type"),
+    ("platform_worker_cls", "is_cuda", "is_rocm", "device_type"),
     [
-        (VLLM_ASCEND_310P_WORKER_FQCN, False, "npu"),
-        (VLLM_ASCEND_XLITE_WORKER_FQCN, False, "npu"),
-        ("other_platform.worker.Worker", False, "xpu"),
-        (VLLM_GPU_WORKER_FQCN, False, "cuda"),
+        (VLLM_ASCEND_310P_WORKER_FQCN, False, False, "npu"),
+        (VLLM_ASCEND_XLITE_WORKER_FQCN, False, False, "npu"),
+        ("other_platform.worker.Worker", False, False, "xpu"),
+        (VLLM_GPU_WORKER_FQCN, False, False, "cuda"),
     ],
 )
 def test_config_validation_patch_rejects_unsupported_auto_platform(
     monkeypatch,
     platform_worker_cls,
     is_cuda,
+    is_rocm,
     device_type,
 ):
     arg_utils_module, config_module = _install_fake_vllm_config(monkeypatch)
     config_module.VllmConfig.platform_worker_cls = platform_worker_cls
-    _set_fake_platform(is_cuda=is_cuda, device_type=device_type)
+    _set_fake_platform(
+        is_cuda=is_cuda,
+        is_rocm=is_rocm,
+        device_type=device_type,
+    )
     _load_patch_module()
     args = _engine_args(active=True)
 

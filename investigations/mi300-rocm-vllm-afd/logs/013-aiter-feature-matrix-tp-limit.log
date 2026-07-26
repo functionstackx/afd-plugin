@@ -1,0 +1,57 @@
+Full GPU feature rerun with AITER MLA
+====================================
+
+Experimental variable:
+  VLLM_ROCM_USE_AITER=1
+
+All other inputs:
+  Same pinned image digest, plugin candidate patch, immutable model revision,
+  GPUs 0-3, feature directory, marker, and 900-second startup timeout as the
+  prior full feature run.
+
+Command:
+  python -m pytest -m gpu tests/e2e/features -vv -ra
+
+Results:
+  test_graph_output_matches_eager_1a1f PASSED
+  test_gpu_profiler_produces_traces_eager PASSED
+  test_gpu_profiler_produces_traces_graph PASSED
+  test_completions_basic PASSED
+  test_completions_usage_stats PASSED
+  test_completions_invalid_model PASSED
+  test_deepseek_v2_tp2_eager_e2e FAILED
+  test_deepseek_v2_tp2_graph_e2e FAILED
+
+  2 failed, 6 passed, 10 deselected in 699.79s (0:11:39)
+
+Common earliest TP=2 failure:
+  File:
+    /usr/local/lib/python3.12/dist-packages/aiter/ops/attention.py
+  Function:
+    get_mla_metadata_info_v1
+  Line:
+    assert num_head_qo % 16 == 0
+  Exception:
+    AssertionError
+
+Model/topology relation:
+  DeepSeek-V2-Lite query heads: 16
+  TP size: 2
+  Query heads per rank: 8
+  AITER required multiple: 16
+
+Control relation:
+  TP=2 eager passed in the preceding default-backend run, which selected
+  Triton MLA. Enabling the AITER master switch changed the backend and caused
+  the same eager topology to fail before serving.
+
+Cleanup:
+  The disposable container was removed.
+  No relevant listening ports remained.
+  All GPUs reported 0 percent VRAM allocation after cleanup.
+
+Interpretation:
+  AITER MLA fixes graph execution at TP=1, but its included metadata/kernel
+  path cannot initialize DeepSeek-V2-Lite at TP=2. This is an upstream image
+  backend constraint rather than an AFD worker-selection or RCCL transport
+  failure.

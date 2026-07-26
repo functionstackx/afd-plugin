@@ -1,0 +1,36 @@
+$ docker run --rm -v /mnt/vdb/hf-hub-cache:/cache --entrypoint bash vllm/vllm-openai-rocm:v0.19.1 -lc 'hf download deepseek-ai/DeepSeek-V2-Lite --cache-dir /cache'
+A new version of huggingface_hub (1.24.0) is available! You are using version 1.11.0.
+To update, run: /usr/bin/python -m pip install -U huggingface_hub
+Fetching 15 files: 100%|██████████| 15/15 [00:46<00:00,  3.09s/it]
+✓ Downloaded
+  path: /cache/models--deepseek-ai--DeepSeek-V2-Lite/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0
+
+$ sed -n '1p' /mnt/vdb/hf-hub-cache/models--deepseek-ai--DeepSeek-V2-Lite/refs/main
+604d5664dddd88a0433dbae533b7fe9472482de0
+$ du -sh /mnt/vdb/hf-hub-cache/models--deepseek-ai--DeepSeek-V2-Lite
+30G	/mnt/vdb/hf-hub-cache/models--deepseek-ai--DeepSeek-V2-Lite
+$ find -L /mnt/vdb/hf-hub-cache/models--deepseek-ai--DeepSeek-V2-Lite/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0 -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
+.gitattributes 1519 bytes
+LICENSE 13759 bytes
+README.md 15498 bytes
+config.json 1522 bytes
+configuration_deepseek.py 10338 bytes
+generation_config.json 181 bytes
+model-00001-of-000004.safetensors 8594887408 bytes
+model-00002-of-000004.safetensors 8591757448 bytes
+model-00003-of-000004.safetensors 8590718520 bytes
+model-00004-of-000004.safetensors 5636263200 bytes
+model.safetensors.index.json 479924 bytes
+modeling_deepseek.py 78672 bytes
+tokenization_deepseek_fast.py 1368 bytes
+tokenizer.json 4607451 bytes
+tokenizer_config.json 1279 bytes
+
+$ python -c '<read config.json>'
+architectures=["DeepseekV2ForCausalLM"]
+model_type="deepseek_v2"
+torch_dtype="bfloat16"
+n_routed_experts=64
+n_shared_experts=2
+num_experts_per_tok=6
+quantization_config=null

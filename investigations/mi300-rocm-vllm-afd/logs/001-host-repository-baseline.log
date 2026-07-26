@@ -1,0 +1,50 @@
+$ pwd
+/home/ubuntu/afd-plugin
+$ git rev-parse HEAD
+ea7c56add16ec9ef7fb7e03ad592d3be942a88d6
+$ git branch --show-current
+main
+$ git status --short
+$ git remote -v
+origin	https://github.com/vllm-project/afd-plugin.git (fetch)
+origin	https://github.com/vllm-project/afd-plugin.git (push)
+$ git submodule status
+$ uname -a
+Linux mi300x-compute-node-0.us-east1-a.compute.internal 5.15.0-124-generic #134-Ubuntu SMP Fri Sep 27 20:20:17 UTC 2024 x86_64 x86_64 x86_64 GNU/Linux
+$ sed -n '1,20p' /etc/os-release
+PRETTY_NAME="Ubuntu 22.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="22.04"
+VERSION="22.04.5 LTS (Jammy Jellyfish)"
+VERSION_CODENAME=jammy
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/"
+UBUNTU_CODENAME=jammy
+$ id
+uid=1000(ubuntu) gid=1000(ubuntu) groups=1000(ubuntu),4(adm),20(dialout),24(cdrom),25(floppy),27(sudo),29(audio),30(dip),44(video),46(plugdev),110(render),119(netdev),120(lxd),1001(docker)
+$ docker --version
+Docker version 27.4.1, build b9d17ea
+$ docker info --format 'ServerVersion={{.ServerVersion}} CgroupVersion={{.CgroupVersion}} Driver={{.Driver}} DockerRootDir={{.DockerRootDir}} NCPU={{.NCPU}} MemTotal={{.MemTotal}} DefaultRuntime={{.DefaultRuntime}}'
+ServerVersion=27.4.1 CgroupVersion=2 Driver=overlay2 DockerRootDir=/mnt/vdb/docker NCPU=240 MemTotal=2113732317184 DefaultRuntime=runc
+$ ls -l /dev/kfd
+crw-rw---- 1 root video 236, 0 Jul 16 18:25 /dev/kfd
+$ find /dev/dri -maxdepth 1 -type c -name 'renderD*' | wc -l
+64
+$ ulimit -l
+unlimited
+$ ulimit -n
+1024
+$ env | rg '^(AFD_|HIP_VISIBLE_DEVICES|ROCR_VISIBLE_DEVICES|CUDA_VISIBLE_DEVICES|HSA_OVERRIDE_GFX_VERSION|NCCL_|RCCL_|VLLM_)='
+$ sed -n '1p' /opt/rocm/.info/version
+6.2.0-66
+$ modinfo amdgpu | rg '^(version|srcversion|vermagic):'
+version:        6.8.5
+srcversion:     2CB79B81366BD386AEE980D
+vermagic:       5.15.0-124-generic SMP mod_unload modversions
+$ docker image inspect vllm/vllm-openai-rocm:v0.19.1 --format 'Id={{.Id}} RepoDigests={{json .RepoDigests}}'
+Error response from daemon: No such image: vllm/vllm-openai-rocm:v0.19.1
+[exit code 1]

@@ -1,0 +1,32 @@
+Patched TP=2 AITER eager control
+===============================
+
+Configuration:
+  VLLM_ROCM_USE_AITER=1
+  TP=2
+  two Attention GPUs
+  two FFN GPUs
+  enforce eager
+  no hard-coded expected-text assertion
+
+Runtime result:
+  Container/runner exit status: 0
+  The patched AITER metadata path initialized successfully.
+  RCCL-facing TP workers initialized.
+  The qh16 AITER MLA kernel loaded.
+  The Attention API became ready.
+  Two completion requests returned HTTP 200.
+  Both returned:
+    " city of neighborhoods, and each one"
+
+Comparison:
+  TP=2 AITER eager:
+    " city of neighborhoods, and each one"
+  TP=2 AITER FULL_DECODE_ONLY graph:
+    " city of neighborhoods, and the Castro"
+
+Remaining confounder:
+  The graph runner sets max_num_seqs=8 and max_num_batched_tokens=8.
+  This eager control used the runner's default max_num_batched_tokens=8192.
+  The scheduler limits must be matched before attributing the token difference
+  specifically to graph capture/replay.

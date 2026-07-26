@@ -1,0 +1,59 @@
+$ docker run --name afd-mi300-baseline --device=/dev/kfd --device=/dev/dri --group-add video --group-add render --ipc=host --cap-add=SYS_PTRACE --security-opt seccomp=unconfined --ulimit memlock=-1 --ulimit stack=67108864 --network host -v /home/ubuntu/afd-plugin:/workspace:ro -v /mnt/vdb/hf-hub-cache/models--deepseek-ai--DeepSeek-V2-Lite:/model-root:ro -w /tmp --entrypoint bash vllm/vllm-openai-rocm:v0.19.1 -lc 'set -e; cp -a /workspace /tmp/afd-plugin; cd /tmp/afd-plugin; python -m pip install -e . --no-deps; vllm --version; python -c "import afd_plugin; print(afd_plugin.__version__)"; python tests/e2e/runner.py --model /model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0 --device-backend gpu --num-attention-ranks 1 --num-ffn-ranks 1 --attention-gpus 0 --ffn-gpus 1 --api-port-base 18000 --afd-port 6239 --startup-timeout 300 --max-tokens 8 --common-vllm-arg=--trust-remote-code'
+Successfully built vllm-afd-plugin
+Successfully installed vllm-afd-plugin-0.1.dev404+gea7c56add
+0.19.1+rocm721
+0.1.dev404+gea7c56add
+
+=== Starting FFN (CUDA_VISIBLE_DEVICES=1) ===
+vllm serve /model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0 --served-model-name deepseek-v2-lite-afd-ffn --data-parallel-size 1 --tensor-parallel-size 1 --enable-expert-parallel --additional-config '{"afd":{"role":"ffn","connector":"P2pNcclAFDConnector","host":"127.0.0.1","port":6239,"num_attention_ranks":1,"num_ffn_ranks":1}}' --enforce-eager --host 127.0.0.1 --port 18001 --trust-remote-code
+
+=== Starting ATTN (CUDA_VISIBLE_DEVICES=0) ===
+vllm serve /model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0 --served-model-name deepseek-v2-lite-afd-attention --data-parallel-size 1 --tensor-parallel-size 1 --enable-expert-parallel --additional-config '{"afd":{"role":"attention","connector":"P2pNcclAFDConnector","host":"127.0.0.1","port":6239,"num_attention_ranks":1,"num_ffn_ranks":1}}' --enforce-eager --host 127.0.0.1 --port 18000 --trust-remote-code
+
+[ffn] (APIServer pid=314) INFO 07-25 22:32:50 [model.py:549] Resolved architecture: DeepseekV2ForCausalLM
+[ffn] (APIServer pid=314) INFO 07-25 22:32:50 [model.py:1678] Using max model len 163840
+[ffn] (APIServer pid=314) Traceback (most recent call last):
+[ffn] (APIServer pid=314)   File "/usr/local/bin/vllm", line 10, in <module>
+[ffn] (APIServer pid=314)     sys.exit(main())
+[ffn] (APIServer pid=314)   File "/usr/local/lib/python3.12/dist-packages/vllm/entrypoints/openai/api_server.py", line 124, in build_async_engine_client_from_engine_args
+[ffn] (APIServer pid=314)     vllm_config = engine_args.create_engine_config(usage_context=usage_context)
+[ffn] (APIServer pid=314)   File "/tmp/afd-plugin/afd_plugin/compat/patches/config_validation.py", line 53, in create_engine_config
+[ffn] (APIServer pid=314)     return _original_create_engine_config(
+[ffn] (APIServer pid=314)   File "/usr/local/lib/python3.12/dist-packages/vllm/engine/arg_utils.py", line 1967, in create_engine_config
+[ffn] (APIServer pid=314)     config = VllmConfig(
+[ffn] (APIServer pid=314) pydantic_core._pydantic_core.ValidationError: 1 validation error for VllmConfig
+[ffn] (APIServer pid=314)   Value error, AFD automatic worker selection does not support the current platform: device_type='cuda', worker='vllm.v1.worker.gpu_worker.Worker' [type=value_error]
+
+[attention] (APIServer pid=316) INFO 07-25 22:32:50 [model.py:549] Resolved architecture: DeepseekV2ForCausalLM
+[attention] (APIServer pid=316) INFO 07-25 22:32:50 [model.py:1678] Using max model len 163840
+[attention] (APIServer pid=316) Traceback (most recent call last):
+[attention] (APIServer pid=316)   File "/usr/local/bin/vllm", line 10, in <module>
+[attention] (APIServer pid=316)     sys.exit(main())
+[attention] (APIServer pid=316)   File "/usr/local/lib/python3.12/dist-packages/vllm/entrypoints/openai/api_server.py", line 124, in build_async_engine_client_from_engine_args
+[attention] (APIServer pid=316)     vllm_config = engine_args.create_engine_config(usage_context=usage_context)
+[attention] (APIServer pid=316)   File "/tmp/afd-plugin/afd_plugin/compat/patches/config_validation.py", line 53, in create_engine_config
+[attention] (APIServer pid=316)     return _original_create_engine_config(
+[attention] (APIServer pid=316)   File "/usr/local/lib/python3.12/dist-packages/vllm/engine/arg_utils.py", line 1967, in create_engine_config
+[attention] (APIServer pid=316)     config = VllmConfig(
+[attention] (APIServer pid=316) pydantic_core._pydantic_core.ValidationError: 1 validation error for VllmConfig
+[attention] (APIServer pid=316)   Value error, AFD automatic worker selection does not support the current platform: device_type='cuda', worker='vllm.v1.worker.gpu_worker.Worker' [type=value_error]
+
+Traceback (most recent call last):
+  File "/tmp/afd-plugin/tests/e2e/runner.py", line 657, in <module>
+    sys.exit(main())
+  File "/tmp/afd-plugin/tests/e2e/runner.py", line 69, in main
+    wait_for_openai_api(args, processes)
+  File "/tmp/afd-plugin/tests/e2e/runner.py", line 539, in wait_for_openai_api
+    raise RuntimeError(
+RuntimeError: vLLM process exited before Attention API was ready (returncode=0, command=['vllm', 'serve', '/model-root/snapshots/604d5664dddd88a0433dbae533b7fe9472482de0', '--served-model-name', 'deepseek-v2-lite-afd-ffn', '--data-parallel-size', '1', '--tensor-parallel-size', '1', '--enable-expert-parallel', '--additional-config', '{"afd":{"role":"ffn","connector":"P2pNcclAFDConnector","host":"127.0.0.1","port":6239,"num_attention_ranks":1,"num_ffn_ranks":1}}', '--enforce-eager', '--host', '127.0.0.1', '--port', '18001', '--trust-remote-code'])
+[exit code 1]
+
+Earliest failing stage: AFD automatic worker selection during VllmConfig
+normalization. No engine subprocess, model weights, kernels, RCCL process
+groups, or connector data path were initialized.
+
+$ docker ps -a --filter name=^/afd-mi300-baseline$ --format '{{.ID}} {{.Status}} {{.Names}}'
+2f00e929f301 Exited (1) 6 seconds ago afd-mi300-baseline
+$ ss -ltn | grep -E ':(18000|18001|6239)[[:space:]]'
+$ ps -eo pid,ppid,cmd | grep -E '[v]llm serve|tests/e2e/runner.py'
+$ git status --short
